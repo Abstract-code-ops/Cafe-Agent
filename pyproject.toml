@@ -1,0 +1,25 @@
+[project]
+name = "cafe-agent"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "pydantic>=2.7",
+  "livekit-agents[deepgram,elevenlabs,anthropic,silero]~=1.9",
+  "livekit-plugins-noise-cancellation~=0.3",
+  "asyncpg>=0.30",
+  "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "numpy", "soundfile"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.setuptools]
+packages = ["cafe_agent"]
+
+[tool.setuptools.package-data]
+cafe_agent = ["menu.json"]

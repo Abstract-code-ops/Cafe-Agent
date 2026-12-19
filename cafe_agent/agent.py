@@ -1,0 +1,183 @@
+"""LiveKit voice agent: Deepgram -> Claude -> ElevenLabs, with every step recorded to the event log.
+
+Run locally (needs the keys in .env):
+    python -m cafe_agent.agent download-files   # once: VAD / turn-detector weights
+    python -m cafe_agent.agent dev
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from dotenv import load_dotenv
+from livekit.agents import Agent, AgentServer, AgentSession, JobContext, JobProcess, cli, function_tool, inference, room_io
+from livekit.plugins import anthropic, deepgram, elevenlabs, noise_cancellation, silero
+
+from .cart import Cart
+from .db import persist_call
+from .events import EventLog
+from .menu import Catalog, default_catalog
+from .prompt import build_instructions
+from .recorder import CallRecorder
+from .tools import ToolRunner, tool_schemas
+
+load_dotenv()
+logger = logging.getLogger("cafe_agent")
+
+CALL_MAX_SECONDS = int(os.getenv("CALL_MAX_SECONDS", "90"))
+WRAP_UP_SECONDS = 15  # warn the agent this long before the cap
+LOG_DIR = Path(os.getenv("CALL_LOG_DIR", "logs"))
+RUN_LABEL = os.getenv("RUN_LABEL", "")  # e.g. "noise=loud voice=low" for live test runs
+TRACE = os.getenv("TRACE", "1") == "1"  # print a readable live trace to the terminal
+
+
+def make_tools(runner: ToolRunner, catalog: Catalog) -> list:
+    """One raw-schema LiveKit tool per catalog tool; raw so *we* validate the LLM's arguments."""
+    tools = []
+    for schema in tool_schemas(catalog):
+        name = schema["name"]
+
+        async def _call(raw_arguments: dict[str, object], _name: str = name) -> str:
+            return json.dumps(runner.call(_name, dict(raw_arguments)), separators=(",", ":"))
+
+        tools.append(function_tool(_call, raw_schema=schema))
+    return tools
+
+
+def trace_printer():
+    """Readable one-line-per-event trace, so a live test can be followed without the dashboard."""
+    last_status: dict[str, str] = {}
+
+    def show(ev) -> None:
+        d, t = ev.data, f"{ev.t_ms / 1000:6.1f}s"
+        if ev.type == "stt.final":
+            print(f"{t}  YOU    {d['text']!r}" if d["text"].strip() else f"{t}  YOU    (empty transcript)", flush=True)
+        elif ev.type == "agent.text":
+            print(f"{t}  AGENT  {d['text']}" + ("  [interrupted]" if d.get("interrupted") else ""), flush=True)
+        elif ev.type == "tool.call":
+            print(f"{t}  TOOL   {d['name']} {json.dumps(d['args'])}", flush=True)
+        elif ev.type == "tool.error":
+            print(f"{t}  ERROR  {d['name']}: {d['error']} ({d['kind']})", flush=True)
+        elif ev.type == "cart.snapshot":
+            items = ", ".join(l["description"] for l in d["lines"]) or "empty"
+            print(f"{t}  CART   {items} | ${d['total_cents'] / 100:.2f} | {d['phase']}", flush=True)
+        elif ev.type == "agent.speech.stop" and d.get("interrupted"):
+            print(f"{t}  BARGE  agent cut off", flush=True)
+        elif ev.type == "metric.update":
+            for m in d["scorecard"]["metrics"]:
+                if m["status"] != "pending" and last_status.get(m["key"]) != m["status"]:
+                    last_status[m["key"]] = m["status"]
+                    print(f"{t}  SCORE  {m['name']}: {m['status'].upper()} - {m['summary']}", flush=True)
+
+    return show
+
+
+class CafeAgent(Agent):
+    def __init__(self, runner: ToolRunner, catalog: Catalog):
+        super().__init__(instructions=build_instructions(catalog), tools=make_tools(runner, catalog))
+
+    async def on_enter(self) -> None:
+        self.session.generate_reply(instructions="Greet the customer in one short sentence and ask what they'd like.")
+
+
+def build_session(proc: JobProcess, catalog: Catalog) -> AgentSession:
+    tts_kwargs = {"model": os.getenv("ELEVEN_MODEL", "eleven_flash_v2_5")}
+    if os.getenv("ELEVEN_VOICE_ID"):
+        tts_kwargs["voice_id"] = os.environ["ELEVEN_VOICE_ID"]
+    return AgentSession(
+        stt=deepgram.STT(model="nova-3", keyterms=catalog.keyterms(), filler_words=True),
+        llm=anthropic.LLM(
+            model=os.getenv("LLM_MODEL", "claude-haiku-5-5"),
+            effort=os.getenv("LLM_EFFORT", "low"),  # voice needs fast replies; no temperature (rejected by current models)
+            caching="ephemeral",
+        ),
+        tts=elevenlabs.TTS(**tts_kwargs),
+        vad=proc.userdata["vad"],
+        turn_handling={
+            "turn_detection": inference.TurnDetector(),
+            "endpointing": {"min_delay": 0.4, "max_delay": 3.0},
+            "interruption": {"min_duration": 0.3, "resume_false_interruption": True,
+                             "false_interruption_timeout": 1.0},
+        },
+        max_tool_steps=6,
+    )
+
+
+def prewarm(proc: JobProcess) -> None:
+    proc.userdata["vad"] = silero.VAD.load()
+
+
+server = AgentServer(setup_fnc=prewarm)
+
+
+@server.rtc_session(agent_name=os.getenv("AGENT_NAME", ""))
+async def entrypoint(ctx: JobContext) -> None:
+    catalog = default_catalog()
+    call_id = uuid.uuid4().hex[:12]
+    started_at = datetime.now(timezone.utc)
+
+    events = EventLog()
+    cart = Cart(catalog)
+    runner = ToolRunner(cart, events)
+
+    await ctx.connect()
+    if TRACE:  # subscribe before the recorder so each event prints before the score it causes
+        events.subscribe(trace_printer())
+    recorder = CallRecorder(
+        events, catalog,
+        send=lambda payload: ctx.room.local_participant.publish_data(payload, reliable=True, topic="events"),
+    )
+    recorder.start_publishing()
+    events.emit("call.start", call_id=call_id, room=ctx.room.name, label=RUN_LABEL)
+
+    session = build_session(ctx.proc, catalog)
+    recorder.attach(session)
+
+    async def time_limit() -> None:
+        await asyncio.sleep(max(CALL_MAX_SECONDS - WRAP_UP_SECONDS, 0))
+        session.generate_reply(instructions=(
+            "We are almost out of time. If the order isn't confirmed, call review_order now, "
+            "read it back and ask for a yes. Keep it brief."))
+        await asyncio.sleep(WRAP_UP_SECONDS)
+        recorder.end("time_limit")
+        await session.say("Sorry, that's the end of the demo call. Thanks for trying it!", allow_interruptions=False)
+        await session.aclose()
+
+    timer = asyncio.create_task(time_limit())
+
+    async def on_shutdown() -> None:
+        timer.cancel()
+        recorder.end("shutdown")
+        await recorder.flush()
+        all_events = events.events
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        slug = "".join(c if c.isalnum() else "-" for c in RUN_LABEL).strip("-")
+        name = f"{started_at:%Y%m%dT%H%M%S}_{call_id}" + (f"_{slug}" if slug else "")
+        events.to_jsonl(LOG_DIR / f"{name}.jsonl")
+        logger.info("call log: %s", LOG_DIR / f"{name}.jsonl")
+        if dsn := os.getenv("DATABASE_URL"):
+            try:
+                await persist_call(dsn, call_id=call_id, room=ctx.room.name, started_at=started_at,
+                                   ended_at=datetime.now(timezone.utc), events=all_events,
+                                   scorecard=recorder.scorecard())
+            except Exception:
+                logger.exception("failed to persist call %s", call_id)
+
+    ctx.add_shutdown_callback(on_shutdown)
+
+    await session.start(
+        agent=CafeAgent(runner, catalog),
+        room=ctx.room,
+        room_options=room_io.RoomOptions(
+            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_cancellation.BVC()),
+        ),
+    )
+
+
+if __name__ == "__main__":
+    cli.run_app(server)

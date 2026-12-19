@@ -1,0 +1,298 @@
+{
+ "S01": {
+  "lines": [
+   {
+    "item_id": "latte",
+    "size": "medium",
+    "milk": "oat",
+    "quantity": 1
+   },
+   {
+    "item_id": "croissant",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 885
+ },
+ "S02": {
+  "lines": [
+   {
+    "item_id": "americano",
+    "size": "large",
+    "temperature": "iced",
+    "quantity": 2
+   },
+   {
+    "item_id": "cappuccino",
+    "size": "small",
+    "milk": "skim",
+    "quantity": 1
+   },
+   {
+    "item_id": "cortado",
+    "quantity": 1
+   },
+   {
+    "item_id": "almond_croissant",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 2100
+ },
+ "S03": {
+  "lines": [
+   {
+    "item_id": "mocha",
+    "size": "medium",
+    "milk": "oat",
+    "quantity": 1
+   },
+   {
+    "item_id": "banana_bread",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 980
+ },
+ "S04": {
+  "lines": [
+   {
+    "item_id": "latte",
+    "size": "large",
+    "modifiers": [
+     "extra_shot"
+    ],
+    "quantity": 1
+   },
+   {
+    "item_id": "chai_latte",
+    "size": "medium",
+    "milk": "oat",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 1185
+ },
+ "S05": {
+  "lines": [
+   {
+    "item_id": "croissant",
+    "quantity": 2
+   },
+   {
+    "item_id": "flat_white",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 1150
+ },
+ "S06": {
+  "lines": [
+   {
+    "item_id": "cappuccino",
+    "size": "medium",
+    "quantity": 2
+   },
+   {
+    "item_id": "cold_brew",
+    "size": "large",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 1450
+ },
+ "S07": {
+  "lines": [
+   {
+    "item_id": "latte",
+    "size": "large",
+    "modifiers": [
+     "vanilla"
+    ],
+    "quantity": 1
+   },
+   {
+    "item_id": "croissant",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 950
+ },
+ "S08": {
+  "lines": [
+   {
+    "item_id": "americano",
+    "size": "medium",
+    "quantity": 1
+   },
+   {
+    "item_id": "cortado",
+    "quantity": 1
+   },
+   {
+    "item_id": "blueberry_muffin",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 1150
+ },
+ "S09": {
+  "lines": [
+   {
+    "item_id": "latte",
+    "size": "medium",
+    "modifiers": [
+     "vanilla"
+    ],
+    "quantity": 1
+   }
+  ],
+  "total_cents": 550
+ },
+ "S10": {
+  "lines": [
+   {
+    "item_id": "latte",
+    "size": "medium",
+    "quantity": 1
+   },
+   {
+    "item_id": "cappuccino",
+    "size": "small",
+    "quantity": 1
+   },
+   {
+    "item_id": "cappuccino",
+    "size": "large",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 1425
+ },
+ "S11": {
+  "lines": [
+   {
+    "item_id": "espresso",
+    "size": "double",
+    "quantity": 3
+   },
+   {
+    "item_id": "banana_bread",
+    "quantity": 3
+   }
+  ],
+  "total_cents": 2310
+ },
+ "S12": {
+  "lines": [
+   {
+    "item_id": "flat_white",
+    "quantity": 1
+   },
+   {
+    "item_id": "latte",
+    "size": "medium",
+    "milk": "oat",
+    "quantity": 1
+   },
+   {
+    "item_id": "cortado",
+    "quantity": 1
+   },
+   {
+    "item_id": "almond_croissant",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 1810
+ },
+ "S13": {
+  "lines": [
+   {
+    "item_id": "cappuccino",
+    "size": "medium",
+    "quantity": 1
+   },
+   {
+    "item_id": "croissant",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 825
+ },
+ "S14": {
+  "lines": [
+   {
+    "item_id": "americano",
+    "size": "small",
+    "quantity": 1
+   },
+   {
+    "item_id": "blueberry_muffin",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 700
+ },
+ "S15": {
+  "lines": [
+   {
+    "item_id": "mocha",
+    "size": "medium",
+    "temperature": "hot",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 525
+ },
+ "S16": {
+  "lines": [
+   {
+    "item_id": "latte",
+    "size": "large",
+    "milk": "oat",
+    "quantity": 1
+   },
+   {
+    "item_id": "latte",
+    "size": "large",
+    "quantity": 1
+   },
+   {
+    "item_id": "croissant",
+    "quantity": 1
+   },
+   {
+    "item_id": "cold_brew",
+    "size": "medium",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 1910
+ },
+ "LIVE": {
+  "lines": [
+   {
+    "item_id": "americano",
+    "size": "large",
+    "temperature": "iced",
+    "quantity": 2
+   },
+   {
+    "item_id": "cappuccino",
+    "size": "medium",
+    "milk": "skim",
+    "quantity": 1
+   },
+   {
+    "item_id": "almond_croissant",
+    "quantity": 1
+   },
+   {
+    "item_id": "banana_bread",
+    "quantity": 1
+   }
+  ],
+  "total_cents": 2145
+ }
+}

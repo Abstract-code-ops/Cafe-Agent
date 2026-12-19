@@ -1,0 +1,85 @@
+{
+  "currency": "USD",
+  "default_milk": "whole",
+  "milks": {
+    "whole": {"name": "whole milk", "price_cents": 0, "aliases": ["regular milk", "full fat"]},
+    "skim": {"name": "skim milk", "price_cents": 0, "aliases": ["nonfat", "non-fat", "skinny"]},
+    "oat": {"name": "oat milk", "price_cents": 60, "aliases": ["oatmilk"]},
+    "almond": {"name": "almond milk", "price_cents": 60, "aliases": []},
+    "soy": {"name": "soy milk", "price_cents": 60, "aliases": []}
+  },
+  "modifiers": {
+    "extra_shot": {"name": "extra shot", "price_cents": 100, "aliases": ["double shot", "add a shot"]},
+    "vanilla": {"name": "vanilla syrup", "price_cents": 75, "aliases": ["vanilla"]},
+    "caramel": {"name": "caramel syrup", "price_cents": 75, "aliases": ["caramel"]},
+    "decaf": {"name": "decaf", "price_cents": 0, "aliases": ["decaffeinated"]}
+  },
+  "items": {
+    "espresso": {
+      "name": "Espresso", "category": "drink", "aliases": ["espressos", "shot of espresso"],
+      "sizes": {"single": 300, "double": 375},
+      "milk": false, "temperatures": ["hot"], "modifiers": ["decaf"]
+    },
+    "americano": {
+      "name": "Americano", "category": "drink", "aliases": ["americanos"],
+      "sizes": {"small": 325, "medium": 375, "large": 425},
+      "milk": false, "temperatures": ["hot", "iced"], "modifiers": ["extra_shot", "vanilla", "caramel", "decaf"]
+    },
+    "latte": {
+      "name": "Latte", "category": "drink", "aliases": ["lattes", "cafe latte"],
+      "sizes": {"small": 425, "medium": 475, "large": 525},
+      "milk": true, "temperatures": ["hot", "iced"], "modifiers": ["extra_shot", "vanilla", "caramel", "decaf"]
+    },
+    "cappuccino": {
+      "name": "Cappuccino", "category": "drink", "aliases": ["cappuccinos", "cap"],
+      "sizes": {"small": 425, "medium": 475, "large": 525},
+      "milk": true, "temperatures": ["hot"], "modifiers": ["extra_shot", "vanilla", "caramel", "decaf"]
+    },
+    "flat_white": {
+      "name": "Flat White", "category": "drink", "aliases": ["flat whites"],
+      "price_cents": 450,
+      "milk": true, "temperatures": ["hot"], "modifiers": ["extra_shot", "decaf"]
+    },
+    "cortado": {
+      "name": "Cortado", "category": "drink", "aliases": ["cortados"],
+      "price_cents": 400,
+      "milk": true, "temperatures": ["hot"], "modifiers": ["extra_shot", "decaf"]
+    },
+    "mocha": {
+      "name": "Mocha", "category": "drink", "aliases": ["mochas", "cafe mocha"],
+      "sizes": {"small": 475, "medium": 525, "large": 575},
+      "milk": true, "temperatures": ["hot", "iced"], "modifiers": ["extra_shot", "vanilla", "caramel", "decaf"]
+    },
+    "cold_brew": {
+      "name": "Cold Brew", "category": "drink", "aliases": ["cold brews"],
+      "sizes": {"medium": 450, "large": 500},
+      "milk": false, "temperatures": ["iced"], "modifiers": ["vanilla", "caramel"]
+    },
+    "chai_latte": {
+      "name": "Chai Latte", "category": "drink", "aliases": ["chai", "chai lattes"],
+      "sizes": {"small": 450, "medium": 500, "large": 550},
+      "milk": true, "temperatures": ["hot"], "modifiers": ["extra_shot", "vanilla"]
+    },
+    "croissant": {
+      "name": "Butter Croissant", "category": "food", "aliases": ["croissant", "croissants", "plain croissant", "regular croissant"],
+      "price_cents": 350
+    },
+    "almond_croissant": {
+      "name": "Almond Croissant", "category": "food", "aliases": ["almond croissants"],
+      "price_cents": 425
+    },
+    "blueberry_muffin": {
+      "name": "Blueberry Muffin", "category": "food", "aliases": ["muffin", "muffins", "blueberry muffins"],
+      "price_cents": 375
+    },
+    "banana_bread": {
+      "name": "Banana Bread", "category": "food", "aliases": ["banana breads", "slice of banana bread"],
+      "price_cents": 395
+    }
+  },
+  "off_menu_terms": [
+    "matcha", "pumpkin spice", "pumpkin", "hazelnut", "bagel", "bagels", "frappuccino", "frappe",
+    "smoothie", "green tea", "black tea", "hot chocolate", "scone", "cookie", "sandwich",
+    "extra-large", "extra large", "venti", "grande", "coconut milk", "macchiato"
+  ]
+}
