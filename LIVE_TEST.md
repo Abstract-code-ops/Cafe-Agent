@@ -12,7 +12,7 @@ python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 cp .env.example .env               # fill in the keys
-python -m cafe_agent.agent download-files
+python -m livekit.agents download-files
 pytest                             # should say 91 passed
 ```
 

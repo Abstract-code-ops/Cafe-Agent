@@ -1,7 +1,7 @@
 """LiveKit voice agent: Deepgram -> Claude -> ElevenLabs, with every step recorded to the event log.
 
 Run locally (needs the keys in .env):
-    python -m cafe_agent.agent download-files   # once: VAD / turn-detector weights
+    python -m livekit.agents download-files   # once: VAD / turn-detector weights
     python -m cafe_agent.agent dev
 """
 from __future__ import annotations

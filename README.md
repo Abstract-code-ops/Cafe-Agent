@@ -29,7 +29,7 @@ pytest
 ## Run the agent
 
 ```bash
-python -m cafe_agent.agent download-files
+python -m livekit.agents download-files
 python -m cafe_agent.agent console   # talk to it in the terminal
 python -m cafe_agent.agent dev       # join LiveKit rooms
 ```
