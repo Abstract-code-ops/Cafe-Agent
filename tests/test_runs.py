@@ -39,3 +39,21 @@ def test_no_logs_yet(tmp_path, monkeypatch):
         assert "no call logs" in str(e)
     else:
         raise AssertionError("expected SystemExit")
+
+
+def test_tag_by_call_id_or_time(tmp_path, sim, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    happy_s01(sim).end()
+    write_jsonl(sim.events, tmp_path / "20261220T144239_85cc8612fd9b.jsonl")
+    write_jsonl(sim.events, tmp_path / "20261220T144446_72878a345fea.jsonl")
+    monkeypatch.setattr(runs, "LOG_DIR", tmp_path)
+    runs.main(["tag", "S02", "85cc86"])
+    runs.main(["tag", "S03", "144446"])
+    assert (tmp_path / "20261220T144239_85cc8612fd9b_S02.jsonl").exists()
+    assert (tmp_path / "20261220T144446_72878a345fea_S03.jsonl").exists()
+    try:
+        runs.main(["tag", "x", "20261220"])  # matches both: refuse rather than guess
+    except SystemExit as e:
+        assert "2 runs" in str(e)
+    else:
+        raise AssertionError("expected SystemExit")

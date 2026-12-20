@@ -3,6 +3,7 @@
   python -m cafe_agent.runs                                  # list runs in logs/
   python -m cafe_agent.runs tag "noise=med voice=low"        # label the newest run
   python -m cafe_agent.runs tag "noise=med voice=low" logs/<file>.jsonl
+  python -m cafe_agent.runs tag "S02 noise=med" 85cc86                 # by call id (or time, e.g. 144239)
 
 Tagging rewrites the label inside the log, renames the file to include it, and,
 if DATABASE_URL is set, updates the same run in Neon.
@@ -26,6 +27,18 @@ NAME = re.compile(r"^(\d{8}T\d{6}_[0-9a-f]+)(?:_.*)?\.jsonl$")
 
 def slug(label: str) -> str:
     return re.sub(r"-+", "-", "".join(c if c.isalnum() else "-" for c in label)).strip("-")
+
+
+def find_log(folder: Path, ref: str) -> Path:
+    """A run by path, or by any unique part of its file name: the call id (85cc86) or time (144239)."""
+    p = Path(ref)
+    if p.exists():
+        return p
+    hits = sorted(f for f in folder.glob("*.jsonl") if ref in f.name)
+    if len(hits) != 1:
+        raise SystemExit(f"{'no' if not hits else len(hits)} runs in {folder}/ match {ref!r}"
+                         + ("".join(f"\n  {h.name}" for h in hits) if hits else ""))
+    return hits[0]
 
 
 def newest_log(folder: Path) -> Path:
@@ -77,12 +90,12 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd")
     t = sub.add_parser("tag", help="label a run (default: the newest)")
     t.add_argument("label")
-    t.add_argument("file", nargs="?", type=Path)
+    t.add_argument("file", nargs="?", help="the run: its file, call id or time (default: the newest)")
     sub.add_parser("list", help="list runs (default)")
     a = p.parse_args(argv)
 
     if a.cmd == "tag":
-        path = a.file or newest_log(LOG_DIR)
+        path = find_log(LOG_DIR, a.file) if a.file else newest_log(LOG_DIR)
         new = tag(path, a.label)
         print(f"tagged {new}")
         return 0

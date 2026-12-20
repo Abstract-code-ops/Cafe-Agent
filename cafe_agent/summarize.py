@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -30,9 +31,13 @@ def summarize(path: Path) -> dict:
     finals = [e.data.get("text", "") for e in events if e.type == "stt.final"]
     lat = lambda kind: _median([e.data["ms"] for e in events if e.type == "latency" and e.data["kind"] == kind])
     cart = next((e.data for e in reversed(events) if e.type == "cart.snapshot"), {})
+    m = re.search(r"\d{4}(\d\d)(\d\d)T(\d\d)(\d\d)\d\d_([0-9a-f]{6})", path.name)
+    first_words = next((t for t in finals if t.strip()), "")
     return {
         "file": path.name,
-        "label": (start.data.get("label") if start else "") or "-",
+        "run": f"{m[1]}-{m[2]} {m[3]}:{m[4]} {m[5]}" if m else path.stem[:18],
+        # unnamed runs show how they started, which is usually enough to tell which test it was
+        "label": (start.data.get("label") if start else "") or (f'"{first_words[:24]}"' if first_words else "-"),
         "secs": round(events[-1].t_ms / 1000) if events else 0,
         "user_turns": sum(1 for t in finals if t.strip()),
         "empty_stt": sum(1 for t in finals if not t.strip()),
@@ -67,13 +72,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote {a.csv}")
 
     print("metrics: T=tool  S=slot  C=completion  F=faithful  I=interruption   (P pass, w warn, F fail, . pending)")
-    head = f"{'label':<28} {'sec':>4} {'turns':>5} {'empty':>5} {'err':>4} {'TSCFI':<6} {'barge':>6} {'falseI':>6} {'eot':>5} {'llm':>5} {'tts':>5} {'total':>7}  phase"
+    head = f"{'run':<18} {'label':<28} {'sec':>4} {'turns':>5} {'empty':>5} {'err':>4} {'TSCFI':<6} {'barge':>6} {'falseI':>6} {'eot':>5} {'llm':>5} {'tts':>5} {'total':>7}  phase"
     print(head)
     print("-" * len(head))
     for r in rows:
         codes = "".join(LETTER[r[k]] for k in METRICS)
         fmt = lambda v: "-" if v is None else str(v)
-        print(f"{r['label'][:28]:<28} {r['secs']:>4} {r['user_turns']:>5} {r['empty_stt']:>5} {r['tool_errors']:>4} "
+        print(f"{r['run']:<18} {r['label'][:28]:<28} {r['secs']:>4} {r['user_turns']:>5} {r['empty_stt']:>5} {r['tool_errors']:>4} "
               f"{codes:<6} {fmt(r['barge_ms']):>6} {r['false_int']:>6} {fmt(r['eot_ms']):>5} {fmt(r['llm_ms']):>5} "
               f"{fmt(r['tts_ms']):>5} {r['total']:>7}  {r['phase']}")
     return 0

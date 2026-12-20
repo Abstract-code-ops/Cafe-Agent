@@ -129,6 +129,24 @@ def build_session(proc: JobProcess, catalog: Catalog) -> AgentSession:
     )
 
 
+def run_settings() -> dict:
+    """What this run was set up with, saved in the log so unnamed runs can still be told apart."""
+    from .stt import default_endpointing_ms, default_model
+
+    commit = ""
+    try:
+        import subprocess
+        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                                timeout=2, cwd=Path(__file__).resolve().parent).stdout.strip()
+    except Exception:
+        pass
+    return {
+        "stt_model": default_model(), "stt_endpointing_ms": default_endpointing_ms(),
+        "noise_filter": os.getenv("NOISE_FILTER", "bvc"), "llm": os.getenv("LLM_MODEL", "claude-haiku-5-5"),
+        "interrupt_min_seconds": float(os.getenv("INTERRUPT_MIN_SECONDS", "0.5")), "code": commit,
+    }
+
+
 def noise_filter():
     """NOISE_FILTER: bvc (default; removes noise and other people's voices), nc (noise only, gentler
     on the customer's own voice) or off."""
@@ -162,7 +180,7 @@ async def entrypoint(ctx: JobContext) -> None:
         send=lambda payload: ctx.room.local_participant.publish_data(payload, reliable=True, topic="events"),
     )
     recorder.start_publishing()
-    events.emit("call.start", call_id=call_id, room=ctx.room.name, label=RUN_LABEL)
+    events.emit("call.start", call_id=call_id, room=ctx.room.name, label=RUN_LABEL, settings=run_settings())
 
     session = build_session(ctx.proc, catalog)
     recorder.attach(session)
