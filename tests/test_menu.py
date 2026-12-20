@@ -60,3 +60,9 @@ def test_bad_catalog_is_rejected(tmp_path):
         assert "default_milk" in str(e)
     else:
         raise AssertionError("expected ValueError")
+
+
+def test_keyterms_include_sizes_and_closing_words(cat):
+    terms = cat.keyterms()
+    for t in ["small", "medium", "large", "muffin", "that's it"]:
+        assert t in terms

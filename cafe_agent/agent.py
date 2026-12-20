@@ -93,7 +93,12 @@ def build_session(proc: JobProcess, catalog: Catalog) -> AgentSession:
     if os.getenv("ELEVEN_VOICE_ID"):
         tts_kwargs["voice_id"] = os.environ["ELEVEN_VOICE_ID"]
     return AgentSession(
-        stt=deepgram.STT(model="nova-3", keyterms=catalog.keyterms(), filler_words=True),
+        stt=deepgram.STT(
+            model="nova-3", keyterms=catalog.keyterms(), filler_words=True,
+            # Wait this long in silence before finalising a phrase. Deepgram's 25 ms default chops
+            # "with a | little muffin" into fragments, each transcribed with too little context.
+            endpointing_ms=int(os.environ.get("STT_ENDPOINTING_MS", "300")),
+        ),
         llm=anthropic.LLM(
             model=os.getenv("LLM_MODEL", "claude-haiku-5-5"),
             effort=os.getenv("LLM_EFFORT", "low"),  # voice needs fast replies; no temperature (rejected by current models)

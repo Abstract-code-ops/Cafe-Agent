@@ -111,6 +111,9 @@ class Catalog:
         terms |= {o.name for o in self.milks.values()}
         terms |= {o.name for o in self.modifiers.values()}
         terms |= {"oat", "almond", "soy", "skim", "decaf", "iced", "cortado", "chai"}
+        # Sizes and the short words a customer uses to answer or finish ("large" was heard as "live").
+        terms |= set(self.all_sizes)
+        terms |= {"muffin", "croissant", "that's it", "that's all", "that's right"}
         return sorted(terms)
 
     def off_menu_pattern(self) -> re.Pattern[str]:
