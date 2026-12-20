@@ -135,3 +135,19 @@ same order with `NOISE_FILTER=bvc`, then `nc`, then `off` and label each run.
 
 If a setting wins, set it in `.env` (`STT_ENDPOINTING_MS=...`) and restart the worker.
 In console mode, audio is only saved with `console --record`. Set `RECORD_AUDIO=0` to stop saving.
+
+## 8. Compare speech-to-text settings across all recorded runs
+
+```bash
+python -m cafe_agent.stt_compare --ref 12a256=S01 --ref c58125=S01 --ref 85cc86=S02 --ref 72878a=S03 --ref addcfe=S05
+```
+
+Every run with audio and a reference is transcribed again with each setting (current, 25ms,
+no-keyterms, flux, assemblyai by default; `--settings all` adds speechmatics). It prints WER per run
+and pooled, plus missed key words. `--csv stt.csv` saves the numbers.
+
+The most accurate reference is what you actually said: listen to `logs/<run>.ogg` and type it into
+`logs/<run>.txt`. Free-form runs need this; scripted runs where you went off-script benefit from it.
+
+Trust check: the `live` and `current` columns use the same settings. If they're within a few points,
+the replay matches the real call. Treat differences of under ~3 points pooled as a tie.
