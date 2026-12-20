@@ -19,10 +19,11 @@ from livekit.agents import Agent, AgentServer, AgentSession, JobContext, JobProc
 from livekit.plugins import anthropic, deepgram, elevenlabs, noise_cancellation, silero
 
 from .cart import Cart
+from .closing import CallCloser
 from .db import persist_call
 from .events import EventLog
 from .menu import Catalog, default_catalog
-from .prompt import build_instructions
+from .prompt import FAREWELL, GREETING, build_instructions
 from .recorder import CallRecorder
 from .tools import ToolRunner, tool_schemas
 
@@ -66,6 +67,8 @@ def trace_printer():
         elif ev.type == "cart.snapshot":
             items = ", ".join(l["description"] for l in d["lines"]) or "empty"
             print(f"{t}  CART   {items} | ${d['total_cents'] / 100:.2f} | {d['phase']}", flush=True)
+        elif ev.type == "call.end":
+            print(f"{t}  END    {d['reason']}", flush=True)
         elif ev.type == "agent.speech.stop" and d.get("interrupted"):
             print(f"{t}  BARGE  agent cut off", flush=True)
         elif ev.type == "metric.update":
@@ -82,7 +85,7 @@ class CafeAgent(Agent):
         super().__init__(instructions=build_instructions(catalog), tools=make_tools(runner, catalog))
 
     async def on_enter(self) -> None:
-        self.session.generate_reply(instructions="Greet the customer in one short sentence and ask what they'd like.")
+        self.session.say(GREETING)  # fixed wording, spoken without waiting for the LLM
 
 
 def build_session(proc: JobProcess, catalog: Catalog) -> AgentSession:
@@ -138,20 +141,47 @@ async def entrypoint(ctx: JobContext) -> None:
     session = build_session(ctx.proc, catalog)
     recorder.attach(session)
 
+    ending = False
+
+    async def end_call(reason: str) -> None:
+        """Hang up: record why, stop the agent, and close the room so the customer is disconnected too."""
+        nonlocal ending
+        if ending:
+            return
+        ending = True
+        recorder.end(reason)
+        await session.aclose()
+        try:
+            await ctx.delete_room()
+        except Exception:
+            logger.warning("could not delete room %s", ctx.room.name, exc_info=True)
+        ctx.shutdown(reason)
+
+    async def say_farewell() -> None:
+        await session.say(FAREWELL, allow_interruptions=False).wait_for_playout()
+
+    closer = CallCloser(events, end_call, say_farewell)
+
     async def time_limit() -> None:
         await asyncio.sleep(max(CALL_MAX_SECONDS - WRAP_UP_SECONDS, 0))
+        if ending:
+            return
         session.generate_reply(instructions=(
             "We are almost out of time. If the order isn't confirmed, call review_order now, "
             "read it back and ask for a yes. Keep it brief."))
         await asyncio.sleep(WRAP_UP_SECONDS)
+        if ending:
+            return
         recorder.end("time_limit")
-        await session.say("Sorry, that's the end of the demo call. Thanks for trying it!", allow_interruptions=False)
-        await session.aclose()
+        await session.say("Sorry, that's the end of the demo call. Thanks for trying it!",
+                          allow_interruptions=False).wait_for_playout()
+        await end_call("time_limit")
 
     timer = asyncio.create_task(time_limit())
 
     async def on_shutdown() -> None:
         timer.cancel()
+        closer.cancel()
         recorder.end("shutdown")
         await recorder.flush()
         all_events = events.events
