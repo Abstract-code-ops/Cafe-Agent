@@ -97,3 +97,29 @@ python -m cafe_agent.replay logs/<one file>.jsonl --expected tests/fixtures/expe
 `summarize` prints one row per run: user turns, empty transcripts, tool errors, the five metrics (P/w/F), barge-in latency, false interruptions, and median end-of-turn / LLM / TTS latency. `replay --script LIVE` checks the final cart against the expected $21.45 order.
 
 Send back the `logs/` folder (or `live_results.csv`) and we can tune from there: Deepgram keyterms, interruption thresholds, end-of-turn delay, or the prompt.
+
+## 7. Listen to a run and re-test speech-to-text on it
+
+Every call also saves its audio as `logs/<run>.ogg`, next to `<run>.jsonl` (`runs tag` renames both).
+It's stereo: **left = you** (after noise cancellation, i.e. exactly what speech-to-text heard),
+**right = the agent**. Any player opens it (VLC, a browser, QuickTime may need VLC instead).
+With recording on, the call also appears with audio in LiveKit Cloud under Agents → Sessions.
+
+```bash
+python -m cafe_agent.stt_replay --script LIVE
+```
+
+That takes the newest run, prints what the live call heard and what a fresh Deepgram pass hears
+on the same audio, each line with its position in the audio (`1:23.4`) so you can jump there and
+listen. `--script LIVE` (or `S01`…`S16`) adds the word error rate and the key words that were missed.
+For a free-form order, give what you actually said: `--text "a large americano and a blueberry muffin"`.
+
+Try a setting on the same audio without saying it again:
+
+```bash
+python -m cafe_agent.stt_replay --script LIVE --endpointing-ms 25
+python -m cafe_agent.stt_replay --script LIVE --no-keyterms
+```
+
+If a setting wins, set it in `.env` (`STT_ENDPOINTING_MS=...`) and restart the worker.
+In console mode, audio is only saved with `console --record`. Set `RECORD_AUDIO=0` to stop saving.

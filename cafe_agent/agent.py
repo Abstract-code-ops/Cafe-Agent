@@ -10,13 +10,15 @@ import asyncio
 import json
 import logging
 import os
+import shutil
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
 from livekit.agents import Agent, AgentServer, AgentSession, JobContext, JobProcess, cli, function_tool, inference, room_io
-from livekit.plugins import anthropic, deepgram, elevenlabs, noise_cancellation, silero
+from livekit.plugins import anthropic, elevenlabs, noise_cancellation, silero
 
 from .cart import Cart
 from .closing import CallCloser
@@ -25,6 +27,7 @@ from .events import EventLog
 from .menu import Catalog, default_catalog
 from .prompt import FAREWELL, GREETING, build_instructions
 from .recorder import CallRecorder
+from .stt import make_stt
 from .tools import ToolRunner, tool_schemas
 
 load_dotenv()
@@ -33,6 +36,10 @@ logger = logging.getLogger("cafe_agent")
 CALL_MAX_SECONDS = int(os.getenv("CALL_MAX_SECONDS", "90"))
 WRAP_UP_SECONDS = 15  # warn the agent this long before the cap
 LOG_DIR = Path(os.getenv("CALL_LOG_DIR", "logs"))
+# Save each call's audio as <run>.ogg next to its log. "1" (default) records, "0" doesn't,
+# "cloud" leaves it to the LiveKit Cloud project's recording setting. Recording also uploads
+# the session to LiveKit Cloud's Agent Observability, where you can play it back.
+RECORD_AUDIO = os.getenv("RECORD_AUDIO", "1").strip().lower()
 RUN_LABEL = os.getenv("RUN_LABEL", "")  # e.g. "noise=loud voice=low" for live test runs
 TRACE = os.getenv("TRACE", "1") == "1"  # print a readable live trace to the terminal
 
@@ -93,12 +100,7 @@ def build_session(proc: JobProcess, catalog: Catalog) -> AgentSession:
     if os.getenv("ELEVEN_VOICE_ID"):
         tts_kwargs["voice_id"] = os.environ["ELEVEN_VOICE_ID"]
     return AgentSession(
-        stt=deepgram.STT(
-            model="nova-3", keyterms=catalog.keyterms(), filler_words=True,
-            # Wait this long in silence before finalising a phrase. Deepgram's 25 ms default chops
-            # "with a | little muffin" into fragments, each transcribed with too little context.
-            endpointing_ms=int(os.environ.get("STT_ENDPOINTING_MS", "300")),
-        ),
+        stt=make_stt(catalog),
         llm=anthropic.LLM(
             model=os.getenv("LLM_MODEL", "claude-haiku-5-5"),
             effort=os.getenv("LLM_EFFORT", "low"),  # voice needs fast replies; no temperature (rejected by current models)
@@ -130,6 +132,7 @@ async def entrypoint(ctx: JobContext) -> None:
     started_at = datetime.now(timezone.utc)
 
     events = EventLog()
+    wall_t0 = time.time()  # the event log's t=0 on the wall clock, to line the audio up with it
     cart = Cart(catalog)
     runner = ToolRunner(cart, events)
 
@@ -184,6 +187,24 @@ async def entrypoint(ctx: JobContext) -> None:
 
     timer = asyncio.create_task(time_limit())
 
+    def save_audio(dest: Path) -> None:
+        # By now LiveKit has closed the session and finished writing its recording.
+        rec = getattr(session, "_recorder_io", None)
+        src = getattr(rec, "output_path", None) or ctx.session_directory / "audio.ogg"
+        started = getattr(rec, "recording_started_at", None)
+        if not src or not Path(src).exists() or Path(src).stat().st_size == 0:
+            if RECORD_AUDIO != "0":
+                logger.info("no call audio was recorded")
+            return
+        try:
+            shutil.copyfile(src, dest)
+        except OSError:
+            logger.exception("could not save call audio")
+            return
+        offset = round((started - wall_t0) * 1000) if started else 0
+        events.emit("audio.saved", file=dest.name, offset_ms=offset, channels=["customer", "agent"])
+        logger.info("call audio: %s", dest)
+
     async def on_shutdown() -> None:
         timer.cancel()
         closer.cancel()
@@ -193,6 +214,7 @@ async def entrypoint(ctx: JobContext) -> None:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         slug = "".join(c if c.isalnum() else "-" for c in RUN_LABEL).strip("-")
         name = f"{started_at:%Y%m%dT%H%M%S}_{call_id}" + (f"_{slug}" if slug else "")
+        save_audio(LOG_DIR / f"{name}.ogg")
         events.to_jsonl(LOG_DIR / f"{name}.jsonl")
         logger.info("call log: %s", LOG_DIR / f"{name}.jsonl")
         if dsn := os.getenv("DATABASE_URL"):
@@ -205,8 +227,10 @@ async def entrypoint(ctx: JobContext) -> None:
 
     ctx.add_shutdown_callback(on_shutdown)
 
+    record = {"1": True, "0": False}.get(RECORD_AUDIO)
     await session.start(
         agent=CafeAgent(runner, catalog),
+        **({} if record is None else {"record": record}),
         room=ctx.room,
         room_options=room_io.RoomOptions(
             audio_input=room_io.AudioInputOptions(noise_cancellation=noise_cancellation.BVC()),

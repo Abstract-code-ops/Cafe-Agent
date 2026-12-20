@@ -51,6 +51,10 @@ def tag(path: Path, label: str) -> Path:
     tmp.replace(new_path)
     if new_path != path:
         path.unlink()
+        audio, new_audio = path.with_suffix(".ogg"), new_path.with_suffix(".ogg")
+        if audio.exists():
+            audio.replace(new_audio)
+            _set_audio_name(new_path, new_audio.name)
 
     if dsn := os.getenv("DATABASE_URL"):
         from .db import update_label
@@ -59,6 +63,13 @@ def tag(path: Path, label: str) -> Path:
         found = asyncio.run(update_label(dsn, call_id, label))
         print(f"Neon: {'updated' if found else 'call not found (was DATABASE_URL set during the run?)'}")
     return new_path
+
+
+def _set_audio_name(log: Path, name: str) -> None:
+    events = read_jsonl(log)
+    events = [Event(e.seq, e.t_ms, e.type, {**e.data, "file": name}) if e.type == "audio.saved" else e
+              for e in events]
+    write_jsonl(events, log)
 
 
 def main(argv: list[str] | None = None) -> int:
