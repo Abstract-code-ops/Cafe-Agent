@@ -193,8 +193,12 @@ def task_completion(events: list[Event], cat: Catalog) -> MetricResult:
         return m
     if _ended(events):
         m.status = FAIL
-        m.summary = "Call ended before the order was confirmed" if cart and cart.get("lines") \
-            else "Call ended with no order"
+        reason = next(e.data.get("reason") for e in events if e.type == "call.end")
+        if reason == "time_limit":
+            m.summary = "Time limit reached before the order was confirmed"
+        else:
+            m.summary = "Call ended before the order was confirmed" if cart and cart.get("lines") \
+                else "Call ended with no order"
         return m
     if cart:
         phase = cart.get("phase")
