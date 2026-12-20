@@ -11,7 +11,7 @@ class HearsFixed:
     def __init__(self, text):
         self.text = text
 
-    def stream(self):
+    def stream(self, **kw):
         text = self.text
 
         class S:
@@ -63,7 +63,7 @@ def test_compares_settings_against_references(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(stt, "make_stt", fake_make_stt)
     csv = tmp_path / "out.csv"
-    assert stt_compare.main(["--dir", str(tmp_path), "--ref", "72878a=a large americano",
+    assert stt_compare.main(["--dir", str(tmp_path), "--speed", "0", "--ref", "72878a=a large americano",
                              "--settings", "current,flux,assemblyai", "--csv", str(csv)]) == 0
     out = capsys.readouterr().out
     assert "skip  20261220T150000_aaaaaa111111.jsonl: no reference" in out

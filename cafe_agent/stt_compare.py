@@ -102,7 +102,7 @@ def score_lines(run: Run, lines: list[Line], terms: list[str]):
     return (s.wer, s.errors, s.ref_words, s.missed_terms)
 
 
-async def compare(runs: list[Run], names: list[str], realtime: bool, parallel: int) -> None:
+async def compare(runs: list[Run], names: list[str], speed: float, parallel: int) -> None:
     import aiohttp
 
     from .stt import make_stt
@@ -121,7 +121,7 @@ async def compare(runs: list[Run], names: list[str], realtime: bool, parallel: i
                 try:
                     stt = make_stt(catalog, model=model, endpointing_ms=endpointing, keyterms=keyterms,
                                    http_session=http)
-                    lines = await asyncio.wait_for(replay(audio[r.log], stt, realtime=realtime), timeout=600)
+                    lines = await asyncio.wait_for(replay(audio[r.log], stt, speed=speed), timeout=900)
                     r.results[name] = score_lines(r, lines, terms)
                 except Exception as e:  # one failing model shouldn't sink the whole comparison
                     r.results[name] = f"error: {type(e).__name__}: {str(e)[:80]}"
@@ -179,8 +179,9 @@ def main(argv: list[str] | None = None) -> int:
                    help='reference for a run: a script id or the words said, e.g. 85cc86=S02 or 5c2e38="a large matcha..."')
     p.add_argument("--settings", default="current,25ms,no-keyterms,flux,assemblyai",
                    help=f"comma list from: {', '.join(SETTINGS)} (or 'all')")
-    p.add_argument("--realtime", action="store_true", help="feed audio at real speed (slower, closest to a live call)")
-    p.add_argument("--parallel", type=int, default=3, help="transcriptions at once (default 3)")
+    p.add_argument("--speed", type=float, default=1.0,
+                   help="feed speed: 1 = real time like a live call (default), 2 = twice as fast, 0 = all at once")
+    p.add_argument("--parallel", type=int, default=8, help="transcriptions at once (default 8)")
     p.add_argument("--csv", type=Path)
     p.add_argument("--dir", type=Path, default=LOG_DIR)
     a = p.parse_args(argv)
@@ -207,7 +208,12 @@ def main(argv: list[str] | None = None) -> int:
     minutes = sum(len(load_channel(audio_path_for(r.log), CUSTOMER, RATE)) for r in runs) / RATE / 60
     print(f"comparing {len(runs)} run(s), {minutes:.1f} min of audio, x {len(names)} setting(s) "
           f"= {minutes * len(names):.0f} min transcribed (billed by the provider)\n")
-    asyncio.run(compare(runs, names, a.realtime, a.parallel))
+    jobs = len(runs) * len(names)
+    waves = -(-jobs // max(1, a.parallel))
+    longest = max(len(load_channel(audio_path_for(r.log), CUSTOMER, RATE)) for r in runs) / RATE / 60
+    if a.speed > 0:
+        print(f"feeding at {a.speed:g}x real time: about {waves * longest / a.speed:.0f} min to finish\n")
+    asyncio.run(compare(runs, names, a.speed, a.parallel))
     report(runs, names, a.csv)
     return 0
 

@@ -146,6 +146,10 @@ Every run with audio and a reference is transcribed again with each setting (cur
 no-keyterms, flux, assemblyai by default; `--settings all` adds speechmatics). It prints WER per run
 and pooled, plus missed key words. `--csv stt.csv` saves the numbers.
 
+Audio is fed at real speed by default, like a live call, so a run takes about as long as its longest
+recording times the number of waves (8 transcriptions at once, `--parallel`). `--speed 2` halves
+that; `--speed 0` sends everything at once, which Deepgram Flux can't handle (it returns nothing).
+
 The most accurate reference is what you actually said: listen to `logs/<run>.ogg` and type it into
 `logs/<run>.txt`. Free-form runs need this; scripted runs where you went off-script benefit from it.
 

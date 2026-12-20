@@ -103,9 +103,10 @@ class FakeStream:
 
 def test_replay_feeds_all_audio_and_keeps_only_finals():
     stream = FakeStream()
-    lines = asyncio.run(stt_replay.replay(np.zeros(16000, dtype=np.int16), SimpleNamespace(stream=lambda: stream)))
-    assert stream.samples == 16000
-    assert [(l.at_ms, l.text) for l in lines] == [(0, "phrase 0"), (500, "phrase 1")]
+    lines = asyncio.run(stt_replay.replay(np.zeros(16000, dtype=np.int16), SimpleNamespace(stream=lambda **kw: stream), speed=0))
+    assert stream.samples == 16000 + int(16000 * stt_replay.TAIL_SILENCE_S)
+    assert [(l.at_ms, l.text) for l in lines][:2] == [(0, "phrase 0"), (500, "phrase 1")]
+    assert len(lines) == stream.samples // 8000
 
 
 def test_live_only_scores_saved_transcript_against_script(tmp_path, monkeypatch, capsys):

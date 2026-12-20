@@ -52,27 +52,47 @@ def live_lines(log: Path) -> list[Line]:
             if e.type == "stt.final" and e.data.get("text", "").strip()]
 
 
-async def replay(samples, stt, realtime: bool = False) -> list[Line]:
+TAIL_SILENCE_S = 1.5  # lets the last phrase end-point before the stream closes
+
+
+async def replay(samples, stt, speed: float = 1.0) -> list[Line]:
+    """Stream samples into stt and return its final transcripts.
+
+    speed 1 feeds the audio at real speed, like a live call (needed by turn-based models such as
+    Flux); 2 is twice as fast; 0 sends it all at once (only some providers cope with that).
+    """
+    import numpy as np
     from livekit import rtc
+    from livekit.agents import APIConnectOptions
     from livekit.agents.stt import SpeechEventType
 
-    stream = stt.stream()
+    samples = np.concatenate([samples, np.zeros(int(RATE * TAIL_SILENCE_S), dtype=samples.dtype)])
+    # the default 10 s wait for the last results is too short when audio arrives faster than real time
+    stream = stt.stream(conn_options=APIConnectOptions(final_response_timeout=120))
     out: list[Line] = []
+    loop = asyncio.get_running_loop()
 
     async def feed():
-        for i in range(0, len(samples), FRAME):
+        t0 = loop.time()
+        for n, i in enumerate(range(0, len(samples), FRAME)):
             chunk = samples[i:i + FRAME]
             stream.push_frame(rtc.AudioFrame(chunk.tobytes(), RATE, 1, len(chunk)))
-            await asyncio.sleep(0.02 if realtime else 0)
+            if speed > 0:
+                await asyncio.sleep(max(0.0, t0 + (n + 1) * FRAME / RATE / speed - loop.time()))
+            elif n % 50 == 0:
+                await asyncio.sleep(0)
         stream.end_input()
 
     feeder = asyncio.create_task(feed())
-    async for ev in stream:
-        if ev.type == SpeechEventType.FINAL_TRANSCRIPT and ev.alternatives:
-            alt = ev.alternatives[0]
-            if alt.text.strip():
-                out.append(Line(alt.start_time * 1000, alt.text))
-    await feeder
+    try:
+        async for ev in stream:
+            if ev.type == SpeechEventType.FINAL_TRANSCRIPT and ev.alternatives:
+                alt = ev.alternatives[0]
+                if alt.text.strip():
+                    out.append(Line(alt.start_time * 1000, alt.text))
+        await feeder
+    finally:
+        feeder.cancel()
     return out
 
 
@@ -119,7 +139,7 @@ async def run(a) -> int:
         async with aiohttp.ClientSession() as http:
             stt = make_stt(catalog, model=a.model, endpointing_ms=a.endpointing_ms,
                            keyterms=not a.no_keyterms, http_session=http)
-            replayed = await replay(samples, stt, realtime=a.realtime)
+            replayed = await replay(samples, stt, speed=a.speed)
         settings = f"{a.model or default_model()}, endpointing {a.endpointing_ms if a.endpointing_ms is not None else 'default'} ms, " \
                    f"keyterms {'off' if a.no_keyterms else 'on'}"
         print_lines(f"REPLAY ({settings})", replayed)
@@ -143,7 +163,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", help="speech-to-text model, e.g. deepgram/flux-general-en, "
                                     "assemblyai/universal-3-5-pro (default: STT_MODEL or deepgram/nova-3)")
     p.add_argument("--no-keyterms", action="store_true", help="replay without the menu word list")
-    p.add_argument("--realtime", action="store_true", help="feed audio at real speed instead of as fast as possible")
+    p.add_argument("--speed", type=float, default=1.0,
+                   help="feed speed: 1 = real time like a live call (default), 2 = twice as fast, 0 = all at once")
     p.add_argument("--live-only", action="store_true", help="don't call Deepgram; only show/score the live transcript")
     return asyncio.run(run(p.parse_args(argv)))
 
