@@ -58,7 +58,14 @@ If the agent mishears, answer it naturally (that's part of the test) but don't c
 
 ## 5. Running the 9 runs
 
-Restart the worker for each run with a label (the label goes into the log file name):
+Each run is saved automatically to `logs/` when its session ends. Label it right after hanging up, no restart needed:
+
+```bash
+python -m cafe_agent.runs tag "noise=med voice=low"   # labels the newest run
+python -m cafe_agent.runs                             # list all runs so far
+```
+
+Alternatively, start the worker with a label so every run it handles gets it:
 
 ```bash
 RUN_LABEL="noise=off voice=low" python -m cafe_agent.agent dev
