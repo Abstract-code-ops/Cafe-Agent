@@ -16,7 +16,7 @@ python -m livekit.agents download-files
 pytest                             # should say 91 passed
 ```
 
-In `.env`, set `CALL_MAX_SECONDS=300` while testing so the demo time limit doesn't cut you off. (The public demo uses 90.)
+In `.env`, set `CALL_MAX_SECONDS=180` while testing so the cap doesn't cut you off.
 
 ## 2. Pick how to talk to it
 

@@ -24,13 +24,13 @@ from .events import EventLog
 from .menu import Catalog, default_catalog
 from .prompt import build_instructions
 from .recorder import CallRecorder
-from .timing import GRACE_SECONDS, WARNING_SECONDS, closing_line, should_extend, warning_line
 from .tools import ToolRunner, tool_schemas
 
 load_dotenv()
 logger = logging.getLogger("cafe_agent")
 
 CALL_MAX_SECONDS = int(os.getenv("CALL_MAX_SECONDS", "90"))
+WRAP_UP_SECONDS = 15  # warn the agent this long before the cap
 LOG_DIR = Path(os.getenv("CALL_LOG_DIR", "logs"))
 RUN_LABEL = os.getenv("RUN_LABEL", "")  # e.g. "noise=loud voice=low" for live test runs
 TRACE = os.getenv("TRACE", "1") == "1"  # print a readable live trace to the terminal
@@ -66,12 +66,6 @@ def trace_printer():
         elif ev.type == "cart.snapshot":
             items = ", ".join(l["description"] for l in d["lines"]) or "empty"
             print(f"{t}  CART   {items} | ${d['total_cents'] / 100:.2f} | {d['phase']}", flush=True)
-        elif ev.type == "call.time_warning":
-            print(f"{t}  TIME   {d['seconds_left']} s left (warning spoken)", flush=True)
-        elif ev.type == "call.time_extended":
-            print(f"{t}  TIME   extended {d['seconds']} s: customer is confirming", flush=True)
-        elif ev.type == "call.end":
-            print(f"{t}  END    {d['reason']}", flush=True)
         elif ev.type == "agent.speech.stop" and d.get("interrupted"):
             print(f"{t}  BARGE  agent cut off", flush=True)
         elif ev.type == "metric.update":
@@ -145,18 +139,13 @@ async def entrypoint(ctx: JobContext) -> None:
     recorder.attach(session)
 
     async def time_limit() -> None:
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + CALL_MAX_SECONDS
-        await asyncio.sleep(max(CALL_MAX_SECONDS - WARNING_SECONDS, 0))
-        if line := warning_line(cart, WARNING_SECONDS):
-            events.emit("call.time_warning", seconds_left=WARNING_SECONDS)
-            await session.say(line, allow_interruptions=False)
-        await asyncio.sleep(max(deadline - loop.time(), 0))
-        if should_extend(cart):
-            events.emit("call.time_extended", seconds=GRACE_SECONDS)
-            await asyncio.sleep(GRACE_SECONDS)
+        await asyncio.sleep(max(CALL_MAX_SECONDS - WRAP_UP_SECONDS, 0))
+        session.generate_reply(instructions=(
+            "We are almost out of time. If the order isn't confirmed, call review_order now, "
+            "read it back and ask for a yes. Keep it brief."))
+        await asyncio.sleep(WRAP_UP_SECONDS)
         recorder.end("time_limit")
-        await session.say(closing_line(cart), allow_interruptions=False)
+        await session.say("Sorry, that's the end of the demo call. Thanks for trying it!", allow_interruptions=False)
         await session.aclose()
 
     timer = asyncio.create_task(time_limit())

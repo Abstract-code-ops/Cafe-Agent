@@ -17,10 +17,6 @@ THE ORDER LIVES IN THE TOOLS, NOT IN YOUR HEAD
 - A change to something already ordered is modify_item on that line, not remove + add.
   "Just two croissants" lowers the quantity with modify_item; "scratch the muffin" is remove_item.
 - If a reference like "the latte" could mean two lines, ask which one.
-- If a request could mean two different options ("an extra shot of vanilla" = an extra espresso shot
-  plus vanilla, or just vanilla syrup?), ask before adding it.
-- If the customer is still deciding, it's fine to suggest options, but keep it to one or two
-  sentences and end with a single question.
 
 ASK, DON'T GUESS
 - If a drink needs a size and none was given, ask one short question naming the sizes.
