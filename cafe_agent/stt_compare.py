@@ -3,8 +3,12 @@
   python -m cafe_agent.stt_compare                                  # every run with audio and a reference
   python -m cafe_agent.stt_compare --ref 85cc86=S02 --ref 72878a=S03
   python -m cafe_agent.stt_compare --settings current,flux,assemblyai --csv stt.csv
+  python -m cafe_agent.stt_compare --transcribe-only 85cc86        # just transcribe (the agent does this after each call)
 
-Each run's customer audio is transcribed again with every setting, and each transcript is scored
+Transcripts are saved in logs/<run>.stt.json, so each run is transcribed (and billed) once per
+setting: change a reference or rerun the report and nothing is sent again. --refresh redoes them.
+
+Each run's customer audio is transcribed again with every setting (all of them by default), and each transcript is scored
 against what was really said. Lower WER (word error rate) is better; "missed" counts key words
 (menu items, sizes, "that's it") that were said but not heard.
 
@@ -22,6 +26,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import csv
+import json
 import os
 import re
 import sys
@@ -58,8 +63,12 @@ class Run:
 
     @property
     def short(self) -> str:
-        m = re.search(r"\d{4}(\d\d)(\d\d)T(\d\d)(\d\d)\d\d_([0-9a-f]{6})", self.log.name)
-        return f"{m[1]}-{m[2]} {m[3]}:{m[4]} {m[5]}" if m else self.log.stem[:18]
+        return short_name(self.log)
+
+
+def short_name(log: Path) -> str:
+    m = re.search(r"\d{4}(\d\d)(\d\d)T(\d\d)(\d\d)\d\d_([0-9a-f]{6})", log.name)
+    return f"{m[1]}-{m[2]} {m[3]}:{m[4]} {m[5]}" if m else log.stem[:18]
 
 
 def resolve_reference(log: Path, refs: dict[str, str]) -> tuple[str, str] | None:
@@ -102,32 +111,97 @@ def score_lines(run: Run, lines: list[Line], terms: list[str]):
     return (s.wer, s.errors, s.ref_words, s.missed_terms)
 
 
-async def compare(runs: list[Run], names: list[str], speed: float, parallel: int) -> None:
+def cache_path(log: Path) -> Path:
+    return log.with_name(log.stem + ".stt.json")
+
+
+def load_cache(log: Path) -> dict:
+    try:
+        return json.loads(cache_path(log).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_cache(log: Path, cache: dict) -> None:
+    tmp = cache_path(log).with_suffix(".tmp")
+    tmp.write_text(json.dumps(cache, indent=1))
+    tmp.replace(cache_path(log))
+
+
+def _params(name: str) -> dict:
+    model, endpointing, keyterms = SETTINGS[name]
+    return {"model": model, "endpointing_ms": endpointing, "keyterms": keyterms}
+
+
+def cached(cache: dict, name: str) -> list[Line] | None:
+    """The saved transcript for this setting, if it was made with the same model and options."""
+    entry = cache.get(name)
+    if not entry or "lines" not in entry or any(entry.get(k) != v for k, v in _params(name).items()):
+        return None
+    return [Line(at, text) for at, text in entry["lines"]]
+
+
+async def transcribe(logs: list[Path], names: list[str], speed: float, parallel: int,
+                     refresh: bool = False) -> dict[tuple[Path, str], list[Line] | str]:
+    """Transcribe each run with each setting, reusing logs/<run>.stt.json. Returns lines or an error."""
     import aiohttp
 
-    from .stt import make_stt
+    from . import stt as stt_mod
 
     catalog = default_catalog()
-    terms = catalog.keyterms()
-    for r in runs:
-        r.results["live"] = score_lines(r, r.live, terms)
-    sem = asyncio.Semaphore(parallel)
-    audio = {r.log: load_channel(audio_path_for(r.log), CUSTOMER, RATE) for r in runs}
+    caches = {log: ({} if refresh else load_cache(log)) for log in logs}
+    results: dict[tuple[Path, str], list[Line] | str] = {}
+    todo = []
+    for log in logs:
+        for name in names:
+            lines = cached(caches[log], name)
+            if lines is None:
+                todo.append((log, name))
+            else:
+                results[(log, name)] = lines
+    if results:
+        print(f"{len(results)} transcript(s) already saved, {len(todo)} to make")
+    if not todo:
+        return results
+
+    sem = asyncio.Semaphore(max(1, parallel))
+    audio = {log: load_channel(audio_path_for(log), CUSTOMER, RATE) for log in {l for l, _ in todo}}
+    if speed > 0:
+        waves = -(-len(todo) // max(1, parallel))
+        longest = max(len(a) for a in audio.values()) / RATE / 60
+        print(f"feeding at {speed:g}x real time: about {waves * longest / speed:.0f} min to finish", flush=True)
 
     async with aiohttp.ClientSession() as http:
-        async def one(r: Run, name: str):
+        async def one(log: Path, name: str):
             model, endpointing, keyterms = SETTINGS[name]
             async with sem:
                 try:
-                    stt = make_stt(catalog, model=model, endpointing_ms=endpointing, keyterms=keyterms,
-                                   http_session=http)
-                    lines = await asyncio.wait_for(replay(audio[r.log], stt, speed=speed), timeout=900)
-                    r.results[name] = score_lines(r, lines, terms)
+                    stt = stt_mod.make_stt(catalog, model=model, endpointing_ms=endpointing, keyterms=keyterms,
+                                           http_session=http)
+                    lines = await asyncio.wait_for(replay(audio[log], stt, speed=speed), timeout=900)
+                    results[(log, name)] = lines
+                    caches[log][name] = {**_params(name), "lines": [[round(l.at_ms), l.text] for l in lines]}
                 except Exception as e:  # one failing model shouldn't sink the whole comparison
-                    r.results[name] = f"error: {type(e).__name__}: {str(e)[:80]}"
-                print(f"  {r.short}  {name:<13} {_cell(r.results[name])}", flush=True)
+                    results[(log, name)] = f"error: {type(e).__name__}: {str(e)[:80]}"
+                    caches[log][name] = {**_params(name), "error": results[(log, name)]}
+                save_cache(log, caches[log])
+            heard = results[(log, name)]
+            print(f"  {short_name(log)}  {name:<13} "
+                  f"{heard if isinstance(heard, str) else ' '.join(l.text for l in heard)[:70] or '(nothing)'}",
+                  flush=True)
 
-        await asyncio.gather(*(one(r, n) for r in runs for n in names))
+        await asyncio.gather(*(one(log, n) for log, n in todo))
+    return results
+
+
+async def compare(runs: list[Run], names: list[str], speed: float, parallel: int, refresh: bool = False) -> None:
+    terms = default_catalog().keyterms()
+    heard = await transcribe([r.log for r in runs], names, speed, parallel, refresh)
+    for r in runs:
+        r.results["live"] = score_lines(r, r.live, terms)
+        for name in names:
+            res = heard[(r.log, name)]
+            r.results[name] = res if isinstance(res, str) else score_lines(r, res, terms)
 
 
 def _cell(res) -> str:
@@ -177,11 +251,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("runs", nargs="*", help="only these runs (call id or time); default: all with audio + reference")
     p.add_argument("--ref", action="append", default=[], metavar="ID=S02",
                    help='reference for a run: a script id or the words said, e.g. 85cc86=S02 or 5c2e38="a large matcha..."')
-    p.add_argument("--settings", default="current,25ms,no-keyterms,flux,assemblyai",
+    p.add_argument("--settings", default="all",
                    help=f"comma list from: {', '.join(SETTINGS)} (or 'all')")
     p.add_argument("--speed", type=float, default=1.0,
                    help="feed speed: 1 = real time like a live call (default), 2 = twice as fast, 0 = all at once")
     p.add_argument("--parallel", type=int, default=8, help="transcriptions at once (default 8)")
+    p.add_argument("--transcribe-only", action="store_true",
+                   help="transcribe runs with audio (reference or not) and save them; no scores")
+    p.add_argument("--refresh", action="store_true", help="transcribe again even if saved")
     p.add_argument("--csv", type=Path)
     p.add_argument("--dir", type=Path, default=LOG_DIR)
     a = p.parse_args(argv)
@@ -196,6 +273,16 @@ def main(argv: list[str] | None = None) -> int:
         k, v = r.split("=", 1)
         refs[k.strip()] = v.strip()
 
+    if a.transcribe_only:
+        logs = [l for l in sorted(a.dir.glob("*.jsonl"))
+                if audio_path_for(l).exists() and (not a.runs or any(o in l.name for o in a.runs))]
+        if not logs:
+            raise SystemExit("no runs with audio to transcribe")
+        results = asyncio.run(transcribe(logs, names, a.speed, a.parallel, a.refresh))
+        failed = sum(isinstance(v, str) for v in results.values())
+        print(f"done: {len(results) - failed} transcript(s) saved, {failed} failed")
+        return 0
+
     runs, skipped = collect(a.dir, refs, a.runs)
     for s in skipped:
         print(f"skip  {s}")
@@ -205,15 +292,8 @@ def main(argv: list[str] | None = None) -> int:
         print("note: no DEEPGRAM_API_KEY, so nova-3 settings go through LiveKit Inference")
     if any(SETTINGS[n][0] != "deepgram/nova-3" for n in names) and not os.getenv("LIVEKIT_API_KEY"):
         print("note: LIVEKIT_API_KEY/SECRET/URL not set; non-Deepgram settings will error")
-    minutes = sum(len(load_channel(audio_path_for(r.log), CUSTOMER, RATE)) for r in runs) / RATE / 60
-    print(f"comparing {len(runs)} run(s), {minutes:.1f} min of audio, x {len(names)} setting(s) "
-          f"= {minutes * len(names):.0f} min transcribed (billed by the provider)\n")
-    jobs = len(runs) * len(names)
-    waves = -(-jobs // max(1, a.parallel))
-    longest = max(len(load_channel(audio_path_for(r.log), CUSTOMER, RATE)) for r in runs) / RATE / 60
-    if a.speed > 0:
-        print(f"feeding at {a.speed:g}x real time: about {waves * longest / a.speed:.0f} min to finish\n")
-    asyncio.run(compare(runs, names, a.speed, a.parallel))
+    print(f"comparing {len(runs)} run(s) x {len(names)} setting(s)\n")
+    asyncio.run(compare(runs, names, a.speed, a.parallel, a.refresh))
     report(runs, names, a.csv)
     return 0
 

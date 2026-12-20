@@ -149,8 +149,12 @@ def test_tag_renames_audio_too(tmp_path, monkeypatch):
     write_jsonl([Event(0, 0, "call.start", {"label": ""}),
                  Event(1, 10, "audio.saved", {"file": log.with_suffix(".ogg").name, "offset_ms": 0})], log)
     log.with_suffix(".ogg").write_bytes(b"OggS")
+    (tmp_path / "20261220T153000_abc123.stt.json").write_text("{}")
+    (tmp_path / "20261220T153000_abc123.txt").write_text("a latte")
     monkeypatch.setattr(runs, "LOG_DIR", tmp_path)
     runs.main(["tag", "noise=loud"])
+    assert (tmp_path / "20261220T153000_abc123_noise-loud.stt.json").exists()
+    assert (tmp_path / "20261220T153000_abc123_noise-loud.txt").read_text() == "a latte"
     new = tmp_path / "20261220T153000_abc123_noise-loud.jsonl"
     assert new.with_suffix(".ogg").read_bytes() == b"OggS"
     assert not log.with_suffix(".ogg").exists()

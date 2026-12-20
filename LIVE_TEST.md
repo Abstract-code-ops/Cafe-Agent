@@ -65,13 +65,14 @@ python -m cafe_agent.runs tag "noise=med voice=low"   # labels the newest run
 python -m cafe_agent.runs                             # list all runs so far
 ```
 
-Alternatively, start the worker with a label so every run it handles gets it:
+Or name it when you start the agent, so every call this worker takes gets that name:
 
 ```bash
-RUN_LABEL="noise=off voice=low" python -m cafe_agent.agent dev
+python -m cafe_agent.agent dev --name "S01 noise=loud voice=low"
 ```
 
-PowerShell: `$env:RUN_LABEL="noise=off voice=low"; python -m cafe_agent.agent dev`
+Start the name with the script id (S01, S02, ... or LIVE) when you follow a script: the speech-to-text
+comparison uses that script as the reference. Ctrl+C and start again with the next name between runs.
 
 Order of runs (noise / voice): off/low, off/normal, off/loud, medium/low, medium/normal, medium/loud, loud/low, loud/normal, loud/loud. Hang up (disconnect) after step 5, then Ctrl+C the worker before the next run.
 
@@ -138,20 +139,28 @@ In console mode, audio is only saved with `console --record`. Set `RECORD_AUDIO=
 
 ## 8. Compare speech-to-text settings across all recorded runs
 
+After every recorded call, the agent transcribes the customer audio with **every** speech-to-text
+setting in the background (current, 25ms, no-keyterms, flux, assemblyai, speechmatics) and saves the
+transcripts in `logs/<run>.stt.json`. Progress goes to `logs/<run>.stt.log`; it takes about as long as
+the call. `AUTO_STT=off` in `.env` turns it off, `AUTO_STT=current,assemblyai` limits it.
+
+When you want the scores:
+
 ```bash
-python -m cafe_agent.stt_compare --ref 12a256=S01 --ref c58125=S01 --ref 85cc86=S02 --ref 72878a=S03 --ref addcfe=S05
+python -m cafe_agent.stt_compare --csv stt.csv
 ```
 
-Every run with audio and a reference is transcribed again with each setting (current, 25ms,
-no-keyterms, flux, assemblyai by default; `--settings all` adds speechmatics). It prints WER per run
-and pooled, plus missed key words. `--csv stt.csv` saves the numbers.
+It scores every run that has audio and a reference, using the saved transcripts (nothing is sent or
+billed again; anything missing is transcribed first). It prints WER per run and pooled, plus missed
+key words. `--refresh` transcribes again; `--ref 85cc86=S02` gives an older run a reference.
 
-Audio is fed at real speed by default, like a live call, so a run takes about as long as its longest
-recording times the number of waves (8 transcriptions at once, `--parallel`). `--speed 2` halves
-that; `--speed 0` sends everything at once, which Deepgram Flux can't handle (it returns nothing).
+The reference, first match wins: `logs/<run>.txt` (what you actually said, typed after listening to
+`logs/<run>.ogg`), then `--ref`, then the script id at the start of the run's name. If you go off
+script even a little ("bye bye", "um, about the same"), type the `.txt`: every extra word counts as an
+error for every setting and hides the real differences.
 
-The most accurate reference is what you actually said: listen to `logs/<run>.ogg` and type it into
-`logs/<run>.txt`. Free-form runs need this; scripted runs where you went off-script benefit from it.
+Audio is fed at real speed, like a live call (`--speed 2` is twice as fast; `--speed 0` sends it all
+at once, which Flux can't handle).
 
 Trust check: the `live` and `current` columns use the same settings. If they're within a few points,
 the replay matches the real call. Treat differences of under ~3 points pooled as a tie.

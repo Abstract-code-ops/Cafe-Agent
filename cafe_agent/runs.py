@@ -68,6 +68,10 @@ def tag(path: Path, label: str) -> Path:
         if audio.exists():
             audio.replace(new_audio)
             _set_audio_name(new_path, new_audio.name)
+        for ext in (".txt", ".stt.json", ".stt.log"):  # typed reference and saved transcripts
+            old = path.with_name(path.stem + ext)
+            if old.exists():
+                old.replace(new_path.with_name(new_path.stem + ext))
 
     if dsn := os.getenv("DATABASE_URL"):
         from .db import update_label

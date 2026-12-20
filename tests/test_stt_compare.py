@@ -91,3 +91,41 @@ def test_unknown_setting(tmp_path):
         assert "unknown setting" in str(e)
     else:
         raise AssertionError
+
+
+def fake_stt(monkeypatch, heard, calls=None):
+    def fake_make_stt(catalog, *, model=None, endpointing_ms=None, keyterms=True, http_session=None):
+        if calls is not None:
+            calls.append(model)
+        if model not in heard:
+            raise RuntimeError("model not available")
+        return HearsFixed(heard[model])
+
+    monkeypatch.setattr(stt, "make_stt", fake_make_stt)
+
+
+def test_transcripts_are_saved_and_reused(tmp_path, monkeypatch, capsys):
+    log = make_run(tmp_path, "20261220T144239_85cc8612fd9b")  # no reference yet
+    calls = []
+    fake_stt(monkeypatch, {"deepgram/nova-3": "a large americano"}, calls)
+    assert stt_compare.main(["--dir", str(tmp_path), "--speed", "0", "--transcribe-only",
+                             "--settings", "current,assemblyai", "85cc86"]) == 0
+    saved = stt_compare.load_cache(log)
+    assert saved["current"]["lines"][0][1] == "a large americano" and "error" in saved["assemblyai"]
+    assert sorted(calls) == ["assemblyai/universal-3-5-pro", "deepgram/nova-3"]
+
+    # later: type the reference and score; only the failed setting is tried again
+    log.with_suffix(".txt").write_text("a large americano")
+    calls.clear()
+    assert stt_compare.main(["--dir", str(tmp_path), "--speed", "0", "--settings", "current,assemblyai"]) == 0
+    assert calls == ["assemblyai/universal-3-5-pro"]
+    out = capsys.readouterr().out
+    assert "1 transcript(s) already saved, 1 to make" in out
+    row = next(l for l in out.splitlines() if l.startswith("12-20 14:42 85cc86 typed"))
+    assert row.split()[5] == "0.0%"
+
+    # a setting whose options changed is transcribed again
+    calls.clear()
+    monkeypatch.setitem(stt_compare.SETTINGS, "current", ("deepgram/nova-3", 500, True))
+    stt_compare.main(["--dir", str(tmp_path), "--speed", "0", "--settings", "current", "--transcribe-only"])
+    assert calls == ["deepgram/nova-3"]

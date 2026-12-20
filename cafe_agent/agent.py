@@ -3,6 +3,7 @@
 Run locally (needs the keys in .env):
     python -m livekit.agents download-files   # once: VAD / turn-detector weights
     python -m cafe_agent.agent dev
+    python -m cafe_agent.agent dev --name "S01 noise=loud"   # name the calls this worker takes
 """
 from __future__ import annotations
 
@@ -11,6 +12,8 @@ import json
 import logging
 import os
 import shutil
+import subprocess
+import sys
 import time
 import uuid
 from datetime import datetime, timezone
@@ -41,8 +44,49 @@ LOG_DIR = Path(os.getenv("CALL_LOG_DIR", "logs"))
 # "cloud" leaves it to the LiveKit Cloud project's recording setting. Recording also uploads
 # the session to LiveKit Cloud's Agent Observability, where you can play it back.
 RECORD_AUDIO = os.getenv("RECORD_AUDIO", "1").strip().lower()
-RUN_LABEL = os.getenv("RUN_LABEL", "")  # e.g. "noise=loud voice=low" for live test runs
+# After each recorded call, transcribe its audio with these speech-to-text settings in the background
+# (see stt_compare): "all" (default), a comma list such as "current,assemblyai", or "off".
+AUTO_STT = os.getenv("AUTO_STT", "all").strip()
 TRACE = os.getenv("TRACE", "1") == "1"  # print a readable live trace to the terminal
+
+
+def run_label() -> str:
+    """The experiment name: --name on the command line (passed on as RUN_LABEL), e.g. "S01 noise=loud"."""
+    return os.getenv("RUN_LABEL", "").strip()
+
+
+def take_name_arg(argv: list[str]) -> tuple[list[str], str | None]:
+    """Pull --name X / --name=X out of argv (LiveKit's CLI doesn't know it) and return the rest."""
+    rest, name, i = [], None, 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--name":
+            if i + 1 >= len(argv):
+                raise SystemExit("--name needs a value, e.g. --name \"S01 noise=loud\"")
+            name, i = argv[i + 1], i + 2
+            continue
+        if arg.startswith("--name="):
+            name = arg.split("=", 1)[1]
+        else:
+            rest.append(arg)
+        i += 1
+    return rest, name
+
+
+def start_stt_comparison(log: Path) -> None:
+    """Transcribe this call's audio with every speech-to-text setting, in a separate process."""
+    if AUTO_STT.lower() in ("", "0", "off", "no") or not log.with_suffix(".ogg").exists():
+        return
+    out = log.with_name(log.stem + ".stt.log")
+    try:
+        with open(out, "w") as fh:
+            subprocess.Popen(
+                [sys.executable, "-m", "cafe_agent.stt_compare", "--transcribe-only", "--settings", AUTO_STT,
+                 "--dir", str(log.parent), log.name],
+                stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+        logger.info("comparing speech-to-text settings on this call in the background: %s", out)
+    except OSError:
+        logger.exception("could not start the speech-to-text comparison")
 
 
 def make_tools(runner: ToolRunner, catalog: Catalog) -> list:
@@ -180,7 +224,7 @@ async def entrypoint(ctx: JobContext) -> None:
         send=lambda payload: ctx.room.local_participant.publish_data(payload, reliable=True, topic="events"),
     )
     recorder.start_publishing()
-    events.emit("call.start", call_id=call_id, room=ctx.room.name, label=RUN_LABEL, settings=run_settings())
+    events.emit("call.start", call_id=call_id, room=ctx.room.name, label=run_label(), settings=run_settings())
 
     session = build_session(ctx.proc, catalog)
     recorder.attach(session)
@@ -248,11 +292,12 @@ async def entrypoint(ctx: JobContext) -> None:
         await recorder.flush()
         all_events = events.events
         LOG_DIR.mkdir(parents=True, exist_ok=True)
-        slug = "".join(c if c.isalnum() else "-" for c in RUN_LABEL).strip("-")
+        slug = "".join(c if c.isalnum() else "-" for c in run_label()).strip("-")
         name = f"{started_at:%Y%m%dT%H%M%S}_{call_id}" + (f"_{slug}" if slug else "")
         save_audio(LOG_DIR / f"{name}.ogg")
         events.to_jsonl(LOG_DIR / f"{name}.jsonl")
         logger.info("call log: %s", LOG_DIR / f"{name}.jsonl")
+        start_stt_comparison(LOG_DIR / f"{name}.jsonl")
         if dsn := os.getenv("DATABASE_URL"):
             try:
                 await persist_call(dsn, call_id=call_id, room=ctx.room.name, started_at=started_at,
@@ -275,4 +320,8 @@ async def entrypoint(ctx: JobContext) -> None:
 
 
 if __name__ == "__main__":
+    sys.argv[1:], name = take_name_arg(sys.argv[1:])
+    if name is not None:
+        os.environ["RUN_LABEL"] = name  # inherited by the job processes that run each call
+        print(f"calls will be named: {name}")
     cli.run_app(server)
