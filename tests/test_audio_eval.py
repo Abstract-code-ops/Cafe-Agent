@@ -166,3 +166,15 @@ def test_live_test_script_and_free_text(tmp_path, monkeypatch, capsys):
     stt_replay.main([str(log), "--live-only", "--text", "a large americano"])
     out = capsys.readouterr().out
     assert 'SCORE vs what you said: "a large americano"' in out and "missed key words: large" in out
+
+
+def test_other_models_go_through_livekit_inference(cat, monkeypatch):
+    from livekit.agents import inference
+
+    monkeypatch.setenv("LIVEKIT_API_KEY", "k")
+    monkeypatch.setenv("LIVEKIT_API_SECRET", "s")
+    monkeypatch.setenv("LIVEKIT_URL", "wss://example.livekit.cloud")
+    stt = make_stt(cat, model="assemblyai/universal-3-5-pro")
+    assert isinstance(stt, inference.STT)
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    assert isinstance(make_stt(cat), inference.STT)  # nova-3 without a Deepgram key: via LiveKit too

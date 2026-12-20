@@ -56,4 +56,4 @@ def test_read_only_tools_do_not_snapshot(sim):
 def test_review_returns_readback_text(sim):
     sim.tool("add_item", item_id="croissant", quantity=2)
     res = sim.tool("review_order")
-    assert res["readback"] == "2 butter croissants. Total $7.00."
+    assert res["readback"] == "2 butter croissants. Your total will be $7.00. Is that okay?"

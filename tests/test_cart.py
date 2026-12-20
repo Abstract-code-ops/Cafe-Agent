@@ -101,7 +101,7 @@ def test_review_then_confirm(cart):
     cart.add_item("croissant")
     r = cart.review_order()
     assert r["total_cents"] == 885
-    assert r["readback"] == "1 medium oat latte; 1 butter croissant. Total $8.85."
+    assert r["readback"] == "1 medium oat latte and 1 butter croissant. Your total will be $8.85. Is that okay?"
     cart.confirm_order()
     assert cart.phase is Phase.CONFIRMED
 

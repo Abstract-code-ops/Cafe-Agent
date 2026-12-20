@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from livekit.agents import Agent, AgentServer, AgentSession, JobContext, JobProcess, cli, function_tool, inference, room_io
+from livekit.agents import Agent, AgentServer, AgentSession, JobContext, JobProcess, StopResponse, cli, function_tool, inference, room_io
 from livekit.plugins import anthropic, elevenlabs, noise_cancellation, silero
 
 from .cart import Cart
@@ -28,6 +28,7 @@ from .menu import Catalog, default_catalog
 from .prompt import FAREWELL, GREETING, build_instructions
 from .recorder import CallRecorder
 from .stt import make_stt
+from .turns import is_noise_only
 from .tools import ToolRunner, tool_schemas
 
 load_dotenv()
@@ -74,6 +75,8 @@ def trace_printer():
         elif ev.type == "cart.snapshot":
             items = ", ".join(l["description"] for l in d["lines"]) or "empty"
             print(f"{t}  CART   {items} | ${d['total_cents'] / 100:.2f} | {d['phase']}", flush=True)
+        elif ev.type == "turn.ignored":
+            print(f"{t}  NOISE  ignored {d['text']!r}", flush=True)
         elif ev.type == "call.end":
             print(f"{t}  END    {d['reason']}", flush=True)
         elif ev.type == "agent.speech.stop" and d.get("interrupted"):
@@ -90,6 +93,13 @@ def trace_printer():
 class CafeAgent(Agent):
     def __init__(self, runner: ToolRunner, catalog: Catalog):
         super().__init__(instructions=build_instructions(catalog), tools=make_tools(runner, catalog))
+        self._runner = runner
+
+    async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
+        text = new_message.text_content or ""
+        if is_noise_only(text):
+            self._runner.log.emit("turn.ignored", text=text)
+            raise StopResponse()  # a cough or a lone "um": don't answer it
 
     async def on_enter(self) -> None:
         self.session.say(GREETING)  # fixed wording, spoken without waiting for the LLM
@@ -111,11 +121,19 @@ def build_session(proc: JobProcess, catalog: Catalog) -> AgentSession:
         turn_handling={
             "turn_detection": inference.TurnDetector(),
             "endpointing": {"min_delay": 0.4, "max_delay": 3.0},
-            "interruption": {"min_duration": 0.3, "resume_false_interruption": True,
+            # 0.5 s of speech before the agent stops talking: a cough or throat clear is shorter.
+            "interruption": {"min_duration": float(os.getenv("INTERRUPT_MIN_SECONDS", "0.5")), "resume_false_interruption": True,
                              "false_interruption_timeout": 1.0},
         },
         max_tool_steps=6,
     )
+
+
+def noise_filter():
+    """NOISE_FILTER: bvc (default; removes noise and other people's voices), nc (noise only, gentler
+    on the customer's own voice) or off."""
+    kind = os.getenv("NOISE_FILTER", "bvc").strip().lower()
+    return {"bvc": noise_cancellation.BVC, "nc": noise_cancellation.NC}.get(kind, lambda: None)()
 
 
 def prewarm(proc: JobProcess) -> None:
@@ -233,7 +251,7 @@ async def entrypoint(ctx: JobContext) -> None:
         **({} if record is None else {"record": record}),
         room=ctx.room,
         room_options=room_io.RoomOptions(
-            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_cancellation.BVC()),
+            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_filter()),
         ),
     )
 

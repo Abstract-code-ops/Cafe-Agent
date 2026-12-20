@@ -121,5 +121,17 @@ python -m cafe_agent.stt_replay --script LIVE --endpointing-ms 25
 python -m cafe_agent.stt_replay --script LIVE --no-keyterms
 ```
 
+Try other speech-to-text models on the same audio. These go through LiveKit Inference with your
+LiveKit keys, so there's no new account to make:
+
+```bash
+python -m cafe_agent.stt_replay --script LIVE --model deepgram/flux-general-en
+python -m cafe_agent.stt_replay --script LIVE --model assemblyai/universal-3-5-pro
+python -m cafe_agent.stt_replay --script LIVE --model speechmatics/enhanced
+```
+
+The saved audio is already noise-filtered, so the filter itself can only be compared live: run the
+same order with `NOISE_FILTER=bvc`, then `nc`, then `off` and label each run.
+
 If a setting wins, set it in `.env` (`STT_ENDPOINTING_MS=...`) and restart the worker.
 In console mode, audio is only saved with `console --record`. Set `RECORD_AUDIO=0` to stop saving.

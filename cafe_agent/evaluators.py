@@ -25,7 +25,7 @@ CHANGE_WORDS = re.compile(
     re.I,
 )
 AFFIRMATIVE = re.compile(
-    r"\b(yes|yeah|yep|yup|correct|that's right|thats right|right|confirm|confirmed|sounds good|perfect|go ahead|sure|exactly)\b",
+    r"\b(yes|yeah|yep|yup|correct|that's right|thats right|right|confirm|confirmed|sounds good|perfect|go ahead|sure|exactly|okay|ok|fine|that's fine|that's okay)\b",
     re.I,
 )
 NEGATION = re.compile(
@@ -179,7 +179,11 @@ def task_completion(events: list[Event], cat: Catalog) -> MetricResult:
     if confirm_idx is not None:
         later_mutation = any(e.type == "tool.result" and e.data["name"] in ("add_item", "modify_item", "remove_item")
                              for e in events[confirm_idx:])
-        prior_user = [e for e in events[:confirm_idx] if e.type == "stt.final" and e.data.get("text", "").strip()]
+        # The yes must answer the readback: only customer turns after the last review_order count.
+        review_idx = max((i for i, e in enumerate(events[:confirm_idx])
+                          if e.type == "tool.result" and e.data["name"] == "review_order"), default=-1)
+        prior_user = [e for e in events[review_idx + 1:confirm_idx]
+                      if e.type == "stt.final" and e.data.get("text", "").strip()]
         said_yes = bool(prior_user) and bool(AFFIRMATIVE.search(prior_user[-1].data["text"]))
         if later_mutation:
             m.status, m.summary = FAIL, "Cart changed after confirmation"

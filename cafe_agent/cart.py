@@ -160,7 +160,8 @@ class Cart:
 
     def readback(self) -> str:
         items = [self.describe(l) for l in self.lines.values()]
-        return "; ".join(items) + f". Total ${self.total_cents() / 100:.2f}."
+        listed = items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+        return f"{listed}. Your total will be ${self.total_cents() / 100:.2f}. Is that okay?"
 
     def snapshot(self) -> dict:
         return {

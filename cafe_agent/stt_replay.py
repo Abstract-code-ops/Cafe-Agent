@@ -4,13 +4,14 @@
   python -m cafe_agent.stt_replay logs/<run>.jsonl --script S12
   python -m cafe_agent.stt_replay --endpointing-ms 25      # try another setting on the same audio
   python -m cafe_agent.stt_replay --no-keyterms
+  python -m cafe_agent.stt_replay --model assemblyai/universal-3-5-pro   # another speech-to-text model
   python -m cafe_agent.stt_replay --script LIVE            # score against the order in LIVE_TEST.md
   python -m cafe_agent.stt_replay --text "a large americano and a blueberry muffin"
   python -m cafe_agent.stt_replay --live-only --script S01 # just score the live transcript, no Deepgram call
 
 It prints what the live call heard and what the replay hears, each line with its position in
 the audio (m:ss.s) so you can jump there in a player. With --script or --text it also prints the word
-error rate and the key words (menu items, sizes, "that's it") that were missed. Needs DEEPGRAM_API_KEY unless --live-only.
+error rate and the key words (menu items, sizes, "that's it") that were missed. Needs DEEPGRAM_API_KEY (or LiveKit keys for --model) unless --live-only.
 """
 from __future__ import annotations
 
@@ -105,18 +106,21 @@ async def run(a) -> int:
     if not a.live_only:
         if not audio.exists():
             raise SystemExit("this run has no audio to replay; use --live-only")
-        if not os.getenv("DEEPGRAM_API_KEY"):
+        from .stt import DEFAULT_MODEL, default_model
+        if (a.model or default_model()) == DEFAULT_MODEL and not os.getenv("DEEPGRAM_API_KEY"):
             raise SystemExit("DEEPGRAM_API_KEY is not set (put it in .env)")
+        if (a.model or default_model()) != DEFAULT_MODEL and not os.getenv("LIVEKIT_API_KEY"):
+            raise SystemExit("other models go through LiveKit Inference: LIVEKIT_URL/API_KEY/API_SECRET must be set")
         import aiohttp
 
-        from .stt import make_stt
+        from .stt import default_model, make_stt
 
         samples = load_channel(audio, CUSTOMER, RATE)
         async with aiohttp.ClientSession() as http:
-            stt = make_stt(catalog, endpointing_ms=a.endpointing_ms, keyterms=not a.no_keyterms,
-                           http_session=http)
+            stt = make_stt(catalog, model=a.model, endpointing_ms=a.endpointing_ms,
+                           keyterms=not a.no_keyterms, http_session=http)
             replayed = await replay(samples, stt, realtime=a.realtime)
-        settings = f"endpointing {a.endpointing_ms if a.endpointing_ms is not None else 'default'} ms, " \
+        settings = f"{a.model or default_model()}, endpointing {a.endpointing_ms if a.endpointing_ms is not None else 'default'} ms, " \
                    f"keyterms {'off' if a.no_keyterms else 'on'}"
         print_lines(f"REPLAY ({settings})", replayed)
 
@@ -136,6 +140,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--script", help="score against this script's lines in tests/audio/SCRIPTS.md, e.g. S07")
     p.add_argument("--text", help="score against this text: what you actually said in the call")
     p.add_argument("--endpointing-ms", type=int, help="override STT_ENDPOINTING_MS for the replay")
+    p.add_argument("--model", help="speech-to-text model, e.g. deepgram/flux-general-en, "
+                                    "assemblyai/universal-3-5-pro (default: STT_MODEL or deepgram/nova-3)")
     p.add_argument("--no-keyterms", action="store_true", help="replay without the menu word list")
     p.add_argument("--realtime", action="store_true", help="feed audio at real speed instead of as fast as possible")
     p.add_argument("--live-only", action="store_true", help="don't call Deepgram; only show/score the live transcript")

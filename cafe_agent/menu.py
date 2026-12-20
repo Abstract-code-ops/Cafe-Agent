@@ -114,6 +114,9 @@ class Catalog:
         # Sizes and the short words a customer uses to answer or finish ("large" was heard as "live").
         terms |= set(self.all_sizes)
         terms |= {"muffin", "croissant", "that's it", "that's all", "that's right"}
+        # Things we don't sell: hearing "matcha" correctly lets the agent say we don't have it,
+        # instead of mishearing it as something on the menu.
+        terms |= {t for t in self.off_menu_terms if len(t) <= 32}
         return sorted(terms)
 
     def off_menu_pattern(self) -> re.Pattern[str]:

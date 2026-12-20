@@ -215,3 +215,13 @@ def test_removed_line_is_not_lost(sim):
     sim.tool("add_item", item_id="americano", size="medium")
     sim.tool("remove_item", line_id="L1")
     assert card(sim)["interruption_recovery"].status == PASS
+
+
+def test_okay_after_the_total_counts_as_yes(sim):
+    sim.tool("add_item", item_id="americano", size="large")
+    sim.user("That's it.")
+    sim.tool("review_order")
+    sim.agent("1 large Americano. Your total will be $4.25. Is that okay?")
+    sim.user("Okay.")
+    sim.tool("confirm_order")
+    assert card(sim)["task_completion"].status == PASS

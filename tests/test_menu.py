@@ -66,3 +66,7 @@ def test_keyterms_include_sizes_and_closing_words(cat):
     terms = cat.keyterms()
     for t in ["small", "medium", "large", "muffin", "that's it"]:
         assert t in terms
+
+
+def test_off_menu_words_are_keyterms_so_they_are_heard_and_declined(cat):
+    assert "matcha" in cat.keyterms()

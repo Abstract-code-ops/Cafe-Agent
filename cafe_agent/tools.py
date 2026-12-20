@@ -70,8 +70,9 @@ DESCRIPTIONS = {
                    "Use this for any change of mind about an item already in the cart. Returns the whole cart.",
     "remove_item": "Remove a whole line from the order. To reduce a quantity use modify_item instead.",
     "get_cart": "Return the current cart. Use it if you are unsure what is in the order.",
-    "review_order": "Call when the customer says they are done. Returns the exact readback text and total; "
-                    "read it to the customer and ask them to confirm.",
+    "review_order": "Call when the customer says they are done, and again after any later change. Returns "
+                    "the readback text: say it exactly the first time; after a later change say only "
+                    "the change and the new total.",
     "confirm_order": "Call only after review_order and after the customer explicitly says yes. "
                      "Fails if anything changed since the readback. After it succeeds, say one short "
                      "goodbye; the call then ends automatically.",
