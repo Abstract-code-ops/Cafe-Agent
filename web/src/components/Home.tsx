@@ -3,7 +3,7 @@ import { type CallSummary, deleteCall, getConfig, listCalls, restoreCall } from 
 import { type Status, END_REASONS, clock, money } from "../state";
 import { Icon } from "./Icon";
 import { StatusIcon } from "./Scorecard";
-import { startRecording, useRecording } from "../recording";
+import { cameraWanted, setCameraWanted, startRecording, useRecording } from "../recording";
 
 function when(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -93,6 +93,7 @@ function CallRow({ c, canDelete, onDelete }: { c: CallSummary; canDelete: boolea
 
 export function Home() {
   const rec = useRecording();
+  const [camera, setCamera] = useState(cameraWanted);
   const [calls, setCalls] = useState<CallSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [canDelete, setCanDelete] = useState(false);
@@ -162,10 +163,23 @@ export function Home() {
               <Icon name="record" className="size-5 text-[#ff8a7a]" />
               Record a demo video
             </button>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-on-shell">
+              <input
+                type="checkbox"
+                checked={camera}
+                onChange={(e) => {
+                  setCamera(e.target.checked);
+                  setCameraWanted(e.target.checked);
+                }}
+                className="size-4 accent-[var(--color-accent-bright)]"
+              />
+              Include my camera
+            </label>
           </div>
           <p className="mt-4 max-w-2xl text-sm leading-relaxed text-on-shell-muted text-pretty">
             Uses your microphone. Calls end after 90 seconds. A demo video records this tab with your microphone exactly as
-            it hears the room, plus the agent's voice, and downloads when you stop.
+            it hears the room, plus the agent's voice, and downloads when you stop. Your camera shows as a bubble you can
+            drag anywhere.
           </p>
           {rec.status === "error" && (
             <p role="alert" className="mt-3 text-sm font-semibold text-[#ff8a7a]">{rec.message}</p>

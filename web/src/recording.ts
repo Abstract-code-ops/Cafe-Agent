@@ -5,7 +5,7 @@ import { audioContext } from "./audioGraph";
 
 export type RecState =
   | { status: "idle" }
-  | { status: "recording"; startedAt: number; rawMic: boolean }
+  | { status: "recording"; startedAt: number; rawMic: boolean; camera: MediaStream | null; cameraProblem?: string }
   | { status: "saving" }
   | { status: "saved"; url: string; file: string; bytes: number }
   | { status: "error"; message: string };
@@ -38,6 +38,37 @@ function pickType(): { mimeType: string; ext: string } {
   return hit ? { mimeType: hit[0], ext: hit[1] } : { mimeType: "", ext: "webm" };
 }
 
+const CAMERA_KEY = "cafe.recordCamera";
+/** Whether demo videos include your camera (a bubble on the page, so the tab capture records it). On by default. */
+export const cameraWanted = () => localStorage.getItem(CAMERA_KEY) !== "0";
+export const setCameraWanted = (on: boolean) => localStorage.setItem(CAMERA_KEY, on ? "1" : "0");
+
+async function openCamera(): Promise<{ camera: MediaStream | null; cameraProblem?: string }> {
+  if (!cameraWanted()) return { camera: null };
+  try {
+    const camera = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+    });
+    return { camera };
+  } catch (e) {
+    const err = e as DOMException;
+    return {
+      camera: null,
+      cameraProblem:
+        err.name === "NotAllowedError"
+          ? "Camera access was blocked, so the video is recording without it."
+          : "No camera found, so the video is recording without it.",
+    };
+  }
+}
+
+/** Takes the camera out of the recording (and turns it off) partway through. */
+export function hideCamera() {
+  if (state.status !== "recording" || !state.camera) return;
+  state.camera.getTracks().forEach((t) => t.stop());
+  set({ ...state, camera: null });
+}
+
 /**
  * Asks to share this tab and the microphone, then starts recording. Call it straight from a click:
  * browsers only open the share picker in response to one.
@@ -63,6 +94,7 @@ export async function startRecording(): Promise<boolean> {
     const micTrack = mic.getAudioTracks()[0];
     const applied = micTrack.getSettings();
     const rawMic = !applied.echoCancellation && !applied.noiseSuppression && !applied.autoGainControl;
+    const { camera, cameraProblem } = await openCamera();
 
     const ctx = audioContext();
     const dest = ctx.createMediaStreamDestination();
@@ -100,13 +132,14 @@ export async function startRecording(): Promise<boolean> {
       () => limiter.disconnect(),
       () => mic.getTracks().forEach((t) => t.stop()),
       () => s.getTracks().forEach((t) => t.stop()),
+      () => camera?.getTracks().forEach((t) => t.stop()),
     ];
     // Stopping the share from the browser's own bar ends the recording too.
     video.addEventListener("ended", () => stopRecording());
     agentTrackId = null;
     fileStem = `sicheens-cafe-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
     recorder.start(1000);
-    set({ status: "recording", startedAt: Date.now(), rawMic });
+    set({ status: "recording", startedAt: Date.now(), rawMic, camera, cameraProblem });
     return true;
   } catch (e) {
     screen?.getTracks().forEach((t) => t.stop());

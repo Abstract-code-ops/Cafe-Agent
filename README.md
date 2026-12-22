@@ -68,6 +68,8 @@ to turn deleting off, as you should for the public demo.
 microphone exactly as the room sounds (no echo cancellation, noise suppression or gain control) mixed with
 the agent's voice. The agent still gets the cleaned-up microphone. **Stop and save** downloads an MP4 (WebM
 where the browser can't make MP4). Use Chrome or Edge on a computer, and choose "this tab" when asked.
+With **Include my camera** ticked (the default), your camera floats over the page as a round bubble while
+recording, so the tab capture puts it in the video. Drag it anywhere; hover it to change its size or turn it off.
 
 Working on the UI: keep `python -m cafe_agent.web` running and use `cd web && npm run dev`
 (http://localhost:5173, reloads on save). UI tests: `cd web && npm test`.

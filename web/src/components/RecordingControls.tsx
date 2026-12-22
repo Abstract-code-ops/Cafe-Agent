@@ -66,6 +66,13 @@ export function RecordingNotice() {
       </p>
     );
   }
+  if (rec.status === "recording" && rec.cameraProblem) {
+    return (
+      <p role="status" className="mx-4 mt-3 rounded-lg border border-warn/30 bg-[#fdf3e0] px-4 py-2.5 text-sm sm:mx-5">
+        {rec.cameraProblem}
+      </p>
+    );
+  }
   if (rec.status === "recording" && !rec.rawMic) {
     return (
       <p role="status" className="mx-4 mt-3 rounded-lg border border-warn/30 bg-[#fdf3e0] px-4 py-2.5 text-sm sm:mx-5">
