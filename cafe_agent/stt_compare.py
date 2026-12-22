@@ -9,8 +9,9 @@ Transcripts are saved in logs/<run>.stt.json, so each run is transcribed (and bi
 setting: change a reference or rerun the report and nothing is sent again. --refresh redoes them.
 
 Each run's customer audio is transcribed again with every setting (all of them by default), and each transcript is scored
-against what was really said. Lower WER (word error rate) is better; "missed" counts key words
-(menu items, sizes, "that's it") that were said but not heard.
+against what was really said. "missed" is the share of your words heard wrong or not at all (lower is
+better); "extra words" were heard but never said (background talk, echo); "missed key words" counts
+menu items, sizes and "that's it" that were said but not heard. WER mixes missed and extra.
 
 What was really said (the reference), first match wins:
   1. logs/<run>.txt   what you actually said, typed by you after listening to logs/<run>.ogg (most accurate)
@@ -108,7 +109,7 @@ def collect(folder: Path, refs: dict[str, str], only: list[str]) -> tuple[list[R
 
 def score_lines(run: Run, lines: list[Line], terms: list[str]):
     s = score(run.reference, " ".join(l.text for l in lines), terms)
-    return (s.wer, s.errors, s.ref_words, s.missed_terms)
+    return (s.miss_rate, s.errors, s.ref_words, s.missed_terms, s.missed_words, s.extra_words)
 
 
 def cache_path(log: Path) -> Path:
@@ -210,13 +211,13 @@ def _cell(res) -> str:
 
 def report(runs: list[Run], names: list[str], csv_path: Path | None) -> None:
     cols = ["live", *names]
-    print("\nWER per run (lower is better)")
+    print("\nMISSED per run: share of your words that didn't come through (lower is better)")
     print(f"{'run':<18} {'ref':<10} " + " ".join(f"{c:>12}" for c in cols))
     for r in runs:
         print(f"{r.short:<18} {r.ref_source[:10]:<10} " + " ".join(f"{_cell(r.results.get(c, 'n/a')):>12}" for c in cols))
 
     print("\nOVERALL (all runs pooled)")
-    print(f"{'setting':<13} {'WER':>7} {'errors':>7} {'words':>6} {'missed key words':>17}  runs")
+    print(f"{'setting':<13} {'missed':>7} {'of words':>9} {'extra words':>12} {'WER':>7} {'missed key words':>17}  runs")
     for c in cols:
         ok = [r.results[c] for r in runs if not isinstance(r.results.get(c, "x"), str)]
         errs = [r.results[c] for r in runs if isinstance(r.results.get(c), str)]
@@ -224,8 +225,13 @@ def report(runs: list[Run], names: list[str], csv_path: Path | None) -> None:
             print(f"{c:<13} {'-':>7}  {errs[0] if errs else 'not run'}")
             continue
         e, w = sum(x[1] for x in ok), sum(x[2] for x in ok)
-        missed = sum(len(x[3]) for x in ok)
-        print(f"{c:<13} {e / w if w else 0:7.1%} {e:>7} {w:>6} {missed:>17}  {len(ok)}/{len(runs)}")
+        miss, extra = sum(x[4] for x in ok), sum(x[5] for x in ok)
+        keys = sum(len(x[3]) for x in ok)
+        print(f"{c:<13} {miss / w if w else 0:7.1%} {f'{miss}/{w}':>9} {extra:>12} {e / w if w else 0:7.1%} "
+              f"{keys:>17}  {len(ok)}/{len(runs)}")
+    print("\nmissed = your words heard wrong or not at all. extra words = words nobody in the script said:\n"
+          "background chatter, the agent's voice leaking into your mic, or you going off script.\n"
+          "Choose on missed + missed key words; many extra words in every column means a noisy room or echo.")
 
     for r in runs:
         errs = {c: v for c, v in r.results.items() if isinstance(v, str)}
@@ -235,14 +241,16 @@ def report(runs: list[Run], names: list[str], csv_path: Path | None) -> None:
     if csv_path:
         with open(csv_path, "w", newline="") as fh:
             w = csv.writer(fh)
-            w.writerow(["run", "file", "reference_source", "setting", "wer", "errors", "ref_words", "missed_key_words"])
+            w.writerow(["run", "file", "reference_source", "setting", "missed_rate", "missed_words", "extra_words",
+                        "ref_words", "wer", "missed_key_words"])
             for r in runs:
                 for c in cols:
                     v = r.results.get(c)
                     if isinstance(v, tuple):
-                        w.writerow([r.short, r.log.name, r.ref_source, c, round(v[0], 4), v[1], v[2], "; ".join(v[3])])
+                        w.writerow([r.short, r.log.name, r.ref_source, c, round(v[0], 4), v[4], v[5], v[2],
+                                    round(v[1] / v[2], 4) if v[2] else 0, "; ".join(v[3])])
                     else:
-                        w.writerow([r.short, r.log.name, r.ref_source, c, "", "", "", v or ""])
+                        w.writerow([r.short, r.log.name, r.ref_source, c, "", "", "", "", "", v or ""])
         print(f"\nwrote {csv_path}")
 
 

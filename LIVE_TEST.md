@@ -151,8 +151,11 @@ python -m cafe_agent.stt_compare --csv stt.csv
 ```
 
 It scores every run that has audio and a reference, using the saved transcripts (nothing is sent or
-billed again; anything missing is transcribed first). It prints WER per run and pooled, plus missed
-key words. `--refresh` transcribes again; `--ref 85cc86=S02` gives an older run a reference.
+billed again; anything missing is transcribed first). Per run and pooled it prints **missed** (share of
+your words heard wrong or not at all), **extra words** (heard but never said: background chatter, the
+agent's voice leaking into your mic, or you going off script), WER, and missed key words. Pick the
+setting on missed and missed key words; WER mixes in the extra words, so in a loud room it says more
+about the room than about the model. `--refresh` transcribes again; `--ref 85cc86=S02` gives an older run a reference.
 
 The reference, first match wins: `logs/<run>.txt` (what you actually said, typed after listening to
 `logs/<run>.ogg`), then `--ref`, then the script id at the start of the run's name. If you go off

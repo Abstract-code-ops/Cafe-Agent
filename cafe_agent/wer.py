@@ -21,10 +21,17 @@ class Score:
     errors: int
     ref_words: int
     missed_terms: list[str]
+    missed_words: int = 0  # said but not heard, or heard as another word (substitutions + deletions)
+    extra_words: int = 0   # heard but never said: background talk, echo of the agent (insertions)
 
     @property
     def wer(self) -> float:
         return self.errors / self.ref_words if self.ref_words else 0.0
+
+    @property
+    def miss_rate(self) -> float:
+        """Share of the customer's words that didn't come through; extra words don't count."""
+        return self.missed_words / self.ref_words if self.ref_words else 0.0
 
 
 def edit_distance(ref: list[str], hyp: list[str]) -> int:
@@ -37,6 +44,30 @@ def edit_distance(ref: list[str], hyp: list[str]) -> int:
     return prev[-1]
 
 
+def align_counts(ref: list[str], hyp: list[str]) -> tuple[int, int, int]:
+    """(substitutions, deletions, insertions) of a minimum edit alignment."""
+    n, m = len(ref), len(hyp)
+    d = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n + 1):
+        d[i][0] = i
+    for j in range(m + 1):
+        d[0][j] = j
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (ref[i - 1] != hyp[j - 1]))
+    sub = dele = ins = 0
+    i, j = n, m
+    while i or j:
+        if i and j and d[i][j] == d[i - 1][j - 1] + (ref[i - 1] != hyp[j - 1]):
+            sub += ref[i - 1] != hyp[j - 1]
+            i, j = i - 1, j - 1
+        elif i and d[i][j] == d[i - 1][j] + 1:
+            dele, i = dele + 1, i - 1
+        else:
+            ins, j = ins + 1, j - 1
+    return sub, dele, ins
+
+
 def score(reference: str, hypothesis: str, terms: list[str] = ()) -> Score:
     ref, hyp = words(reference), words(hypothesis)
     hyp_text = " " + " ".join(hyp) + " "
@@ -47,7 +78,8 @@ def score(reference: str, hypothesis: str, terms: list[str] = ()) -> Score:
             missed.append(t)
     # a longer term covers its parts: don't also report "muffin" when "blueberry muffin" is missed
     missed = [m for m in missed if not any(m != o and f" {m.lower()} " in f" {o.lower()} " for o in missed)]
-    return Score(edit_distance(ref, hyp), len(ref), sorted(set(missed), key=str.lower))
+    sub, dele, ins = align_counts(ref, hyp)
+    return Score(sub + dele + ins, len(ref), sorted(set(missed), key=str.lower), sub + dele, ins)
 
 
 def _quoted_rows(section: str, first_cell: str) -> list[str]:

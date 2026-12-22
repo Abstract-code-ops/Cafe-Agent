@@ -105,7 +105,8 @@ def print_lines(title: str, lines: list[Line]) -> None:
 def print_score(title: str, reference: str, lines: list[Line], terms: list[str]) -> None:
     s = score(reference, " ".join(l.text for l in lines), terms)
     missed = ", ".join(s.missed_terms) or "none"
-    print(f"  {title:<8} WER {s.wer:6.1%}  ({s.errors} errors / {s.ref_words} words)  missed key words: {missed}")
+    print(f"  {title:<8} missed {s.miss_rate:6.1%} ({s.missed_words}/{s.ref_words} words)  extra words {s.extra_words}"
+          f"  WER {s.wer:6.1%}  missed key words: {missed}")
 
 
 async def run(a) -> int:

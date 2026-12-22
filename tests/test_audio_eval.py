@@ -122,7 +122,7 @@ def test_live_only_scores_saved_transcript_against_script(tmp_path, monkeypatch,
     assert stt_replay.main([str(log), "--live-only", "--script", "S01"]) == 0
     out = capsys.readouterr().out
     assert "0:02.0  Hi, can I get" in out  # 2400 ms in the log = 2.0 s into the audio
-    assert "WER   5.6%" in out and "(1 errors / 18 words)" in out
+    assert "missed   5.6% (1/18 words)  extra words 0" in out
     assert "missed key words: that's right" in out
 
 
@@ -183,3 +183,12 @@ def test_other_models_go_through_livekit_inference(cat, monkeypatch):
     assert isinstance(stt, inference.STT)
     monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
     assert isinstance(make_stt(cat), inference.STT)  # nova-3 without a Deepgram key: via LiveKit too
+
+
+def test_extra_words_are_counted_apart_from_missed_ones():
+    # background chatter adds words; that shouldn't look like the customer was misheard
+    s = score("a large americano", "excuse me a large americano is the table free over there")
+    assert (s.missed_words, s.extra_words) == (0, 8) and s.miss_rate == 0
+    assert s.wer == 8 / 3
+    s = score("a large americano please", "a lodge americano")
+    assert (s.missed_words, s.extra_words, s.errors) == (2, 0, 2)
