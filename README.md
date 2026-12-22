@@ -64,6 +64,11 @@ The bin icon on a recorded call deletes it after a confirm. Its log, audio and S
 `logs/deleted/` (Undo puts them back; delete that folder to erase them for good). Set `ALLOW_DELETE=0`
 to turn deleting off, as you should for the public demo.
 
+**Record a demo video** (start page, or **Record** during a call) records the browser tab with your
+microphone exactly as the room sounds (no echo cancellation, noise suppression or gain control) mixed with
+the agent's voice. The agent still gets the cleaned-up microphone. **Stop and save** downloads an MP4 (WebM
+where the browser can't make MP4). Use Chrome or Edge on a computer, and choose "this tab" when asked.
+
 Working on the UI: keep `python -m cafe_agent.web` running and use `cd web && npm run dev`
 (http://localhost:5173, reloads on save). UI tests: `cd web && npm test`.
 

@@ -17,6 +17,8 @@ import { Button, Centered, Dashboard } from "./Dashboard";
 import { Icon } from "./Icon";
 import { analyseTrack } from "../audioGraph";
 import { Spectrogram } from "./Spectrogram";
+import { RecordingControls, RecordingNotice } from "./RecordingControls";
+import { addAgentVoice, cancelRecording, nameRecording, useRecording } from "../recording";
 
 /** An analyser on a live track, rebuilt when the track changes. */
 function useTrackAnalyser(track: MediaStreamTrack | undefined): AnalyserNode | null {
@@ -107,7 +109,13 @@ function InCall({ conn, notice, onEnded }: { conn: Connection; notice: string | 
 
   const ended = !!view.endReason;
   const micAnalyser = useTrackAnalyser(microphoneTrack?.track?.mediaStreamTrack);
-  const agentAnalyser = useTrackAnalyser(audioTrack?.publication?.track?.mediaStreamTrack);
+  const agentTrack = audioTrack?.publication?.track?.mediaStreamTrack;
+  const agentAnalyser = useTrackAnalyser(agentTrack);
+  const recording = useRecording();
+  useEffect(() => addAgentVoice(agentTrack), [agentTrack, recording.status]);
+  useEffect(() => {
+    if (view.callId) nameRecording(view.callId);
+  }, [view.callId]);
   return (
     <Dashboard
       view={view}
@@ -125,6 +133,7 @@ function InCall({ conn, notice, onEnded }: { conn: Connection; notice: string | 
       }
       controls={
         <>
+          <RecordingControls />
           <Timer startedAt={startedAt} max={conn.max_seconds} ended={ended} />
           {!ended && (
             <>
@@ -149,6 +158,7 @@ function InCall({ conn, notice, onEnded }: { conn: Connection; notice: string | 
             label="Your browser blocked the agent's voice. Tap to hear it."
             className="mx-auto mt-3 inline-flex h-10 items-center rounded-full bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover"
           />
+          <RecordingNotice />
           {notice && (
             <p role="alert" className="mx-4 mt-3 rounded-lg border border-fail/30 bg-fail/5 px-4 py-3 text-sm text-fail sm:mx-5">
               {notice}
@@ -186,6 +196,11 @@ export function LiveCall() {
     };
   }, []);
 
+  const rec = useRecording();
+  useEffect(() => {
+    if (error && !joined) cancelRecording();
+  }, [error, joined]);
+
   if (error) {
     return (
       <Centered>
@@ -201,6 +216,7 @@ export function LiveCall() {
           </button>
           <a href="#/" className="text-sm font-semibold text-accent underline">Back to the start</a>
         </div>
+        {rec.status === "error" && <p className="mt-4 text-xs text-muted">{rec.message}</p>}
       </Centered>
     );
   }

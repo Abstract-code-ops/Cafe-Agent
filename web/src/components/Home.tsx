@@ -3,6 +3,7 @@ import { type CallSummary, deleteCall, getConfig, listCalls, restoreCall } from 
 import { type Status, END_REASONS, clock, money } from "../state";
 import { Icon } from "./Icon";
 import { StatusIcon } from "./Scorecard";
+import { startRecording, useRecording } from "../recording";
 
 function when(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -91,6 +92,7 @@ function CallRow({ c, canDelete, onDelete }: { c: CallSummary; canDelete: boolea
 }
 
 export function Home() {
+  const rec = useRecording();
   const [calls, setCalls] = useState<CallSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [canDelete, setCanDelete] = useState(false);
@@ -150,8 +152,24 @@ export function Home() {
               <Icon name="mic" className="size-5" />
               Start a call
             </a>
-            <span className="text-sm text-on-shell-muted">Uses your microphone. Calls end after 90 seconds.</span>
+            <button
+              type="button"
+              onClick={async () => {
+                if (await startRecording()) window.location.hash = "#/call";
+              }}
+              className="inline-flex h-12 items-center gap-2.5 rounded-full border border-shell-line px-6 text-base font-semibold text-on-shell transition-colors duration-150 hover:bg-shell-line"
+            >
+              <Icon name="record" className="size-5 text-[#ff8a7a]" />
+              Record a demo video
+            </button>
           </div>
+          <p className="mt-4 max-w-2xl text-sm leading-relaxed text-on-shell-muted text-pretty">
+            Uses your microphone. Calls end after 90 seconds. A demo video records this tab with your microphone exactly as
+            it hears the room, plus the agent's voice, and downloads when you stop.
+          </p>
+          {rec.status === "error" && (
+            <p role="alert" className="mt-3 text-sm font-semibold text-[#ff8a7a]">{rec.message}</p>
+          )}
         </div>
       </div>
 
