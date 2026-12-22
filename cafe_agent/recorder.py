@@ -54,7 +54,8 @@ class CallRecorder:
             except Exception:  # a dropped UI message must never break the call
                 log.warning("publish failed", exc_info=True)
 
-    async def flush(self, timeout: float = 2.0) -> None:
+    async def flush(self, timeout: float = 2.0, stop: bool = True) -> None:
+        """Wait for queued messages to reach the browser; stop=True also ends publishing."""
         if self._queue is None:
             return
         try:
@@ -63,7 +64,7 @@ class CallRecorder:
                     await asyncio.sleep(0.02)
         except TimeoutError:
             pass
-        if self._sender_task:
+        if stop and self._sender_task:
             self._sender_task.cancel()
 
     def _on_event(self, ev: Event) -> None:

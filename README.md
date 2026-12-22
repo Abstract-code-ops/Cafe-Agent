@@ -15,6 +15,8 @@ Voice ordering agent with a live, deterministic scorecard. See `PLAN.md`.
 | `cafe_agent/recorder.py` | LiveKit session events -> log, scorecard, data channel |
 | `cafe_agent/agent.py` | LiveKit worker (Deepgram -> Claude -> ElevenLabs) |
 | `cafe_agent/db.py` | Neon persistence |
+| `cafe_agent/web.py` | FastAPI: LiveKit tokens, saved calls for replay, serves the UI |
+| `web/` | React dashboard: transcript, order ticket, live scorecard (live calls and replays) |
 | `tests/` | Unit tests; `tests/audio/` recording scripts + noise mixer |
 
 ## Setup
@@ -33,6 +35,28 @@ python -m livekit.agents download-files
 python -m cafe_agent.agent console   # talk to it in the terminal
 python -m cafe_agent.agent dev       # join LiveKit rooms
 ```
+
+## Open the dashboard
+
+Two terminals. The agent:
+
+```bash
+python -m cafe_agent.agent dev
+```
+
+The web page (build the UI once, and again after UI changes):
+
+```bash
+cd web && npm install && npm run build && cd ..
+python -m cafe_agent.web
+```
+
+Open http://localhost:8000 (in Codespaces: the forwarded port 8000 from the Ports tab). **Start a call**
+creates a fresh LiveKit room, and the agent joins it. **Recorded calls** replays any saved call with its
+audio, the transcript, ticket and scorecard moving in step.
+
+Working on the UI: keep `python -m cafe_agent.web` running and use `cd web && npm run dev`
+(http://localhost:5173, reloads on save). UI tests: `cd web && npm test`.
 
 Each call writes `logs/<time>_<id>.jsonl`. Re-score one:
 

@@ -8,10 +8,12 @@ dependencies = [
   "livekit-plugins-noise-cancellation~=0.3",
   "asyncpg>=0.30",
   "python-dotenv>=1.0",
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.24", "numpy", "soundfile"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "numpy", "soundfile", "httpx"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

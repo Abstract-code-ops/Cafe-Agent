@@ -238,6 +238,7 @@ async def entrypoint(ctx: JobContext) -> None:
             return
         ending = True
         recorder.end(reason)
+        await recorder.flush(1.0, stop=False)  # let the browser see call.end and the final scorecard
         await session.aclose()
         try:
             await ctx.delete_room()
