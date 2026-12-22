@@ -3,6 +3,8 @@ import { type SavedCall, getCall } from "../api";
 import { buildView, clock } from "../state";
 import { Button, Centered, Dashboard } from "./Dashboard";
 import { Icon } from "./Icon";
+import { analyseStereoElement } from "../audioGraph";
+import { Spectrogram } from "./Spectrogram";
 
 const SPEEDS = [1, 1.5, 2];
 
@@ -50,6 +52,7 @@ function Player({ call }: { call: SavedCall }) {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [duration, setDuration] = useState(lastMs);
+  const [analysers, setAnalysers] = useState<[AnalyserNode, AnalyserNode] | null>(null);
 
   // Drive the position from the audio clock, or from a timer when there's no audio.
   useEffect(() => {
@@ -84,11 +87,20 @@ function Player({ call }: { call: SavedCall }) {
   }, [events, pos]);
   const view = useMemo(() => buildView(events.slice(0, shown)), [events, shown]);
 
+  const atEnd = pos >= duration - 300; // the audio clock can stop a little short of the computed end
+
   const toggle = async () => {
     const a = audio.current;
     if (a && call.audio_url) {
       if (a.paused) {
-        if (pos >= duration) seek(0);
+        if (!analysers) {
+          try {
+            setAnalysers(analyseStereoElement(a));
+          } catch {
+            /* no Web Audio: play without the spectrogram */
+          }
+        }
+        if (atEnd) seek(0);
         await a.play();
       } else a.pause();
     } else {
@@ -115,7 +127,6 @@ function Player({ call }: { call: SavedCall }) {
   });
 
   const start = view.startMs ?? events[0]?.t_ms ?? 0;
-  const atEnd = pos >= duration - 300; // the audio clock can stop a little short of the computed end
   return (
     <div className="flex h-full flex-col">
       {call.audio_url && (
@@ -138,6 +149,18 @@ function Player({ call }: { call: SavedCall }) {
       <Dashboard
         view={view}
         live={false}
+        signal={
+          call.audio_url && (
+            <Spectrogram
+              running={playing}
+              voices={[
+                { label: "Customer", analyser: analysers?.[0] ?? null },
+                { label: "Agent", analyser: analysers?.[1] ?? null },
+              ]}
+              note={analysers ? undefined : "Press Play to draw both voices"}
+            />
+          )
+        }
         controls={
           <>
             <Button kind="primary" onClick={toggle}>

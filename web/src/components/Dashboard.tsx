@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { CallView } from "../state";
 import { Icon } from "./Icon";
+import { MenuSidebar } from "./MenuSidebar";
 import { Scorecard } from "./Scorecard";
 import { Ticket } from "./Ticket";
 import { Transcript } from "./Transcript";
@@ -21,10 +22,45 @@ function statusOf(view: CallView, live: boolean): { text: string; tone: string }
   }
 }
 
+const WIDE = "(min-width: 1280px)";
+const MENU_KEY = "cafe.menuOpen";
+
+/** Beside the panels on wide screens (open by default, choice remembered); an overlay elsewhere (closed by default). */
+function useMenuOpen(): [boolean, (open: boolean) => void, boolean] {
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
+  const [wideOpen, setWideOpen] = useState(() => localStorage.getItem(MENU_KEY) !== "0");
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia(WIDE);
+    const on = () => {
+      setWide(mq.matches);
+      setOverlayOpen(false);
+    };
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  const setOpen = (o: boolean) => {
+    if (!wide) return setOverlayOpen(o);
+    setWideOpen(o);
+    localStorage.setItem(MENU_KEY, o ? "1" : "0");
+  };
+  return [wide ? wideOpen : overlayOpen, setOpen, wide];
+}
+
 export function Dashboard({
-  view, live, controls, meter, below,
-}: { view: CallView; live: boolean; controls: ReactNode; meter?: ReactNode; below?: ReactNode }) {
+  view, live, controls, meter, below, signal,
+}: { view: CallView; live: boolean; controls: ReactNode; meter?: ReactNode; below?: ReactNode; signal?: ReactNode }) {
   const status = statusOf(view, live);
+  const [menuOpen, setMenuOpen, wide] = useMenuOpen();
+  const ordered = useMemo(() => new Set(view.cart?.lines.map((l) => l.item_id) ?? []), [view.cart]);
+
+  // As an overlay on narrow screens, Escape closes it.
+  useEffect(() => {
+    if (wide || !menuOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   return (
     <div className="flex h-full flex-col">
       <header className="on-shell flex flex-wrap items-center gap-x-5 gap-y-3 bg-shell px-4 py-3 text-on-shell sm:px-6">
@@ -47,11 +83,39 @@ export function Dashboard({
           <span className="font-medium">{status.text}</span>
           {meter}
         </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">{controls}</div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {controls}
+          <Button onClick={() => setMenuOpen(!menuOpen)} pressed={menuOpen} label={menuOpen ? "Hide the menu" : "Show the menu"}>
+            <Icon name="menu" />
+            Menu
+          </Button>
+        </div>
       </header>
+
+      {signal && <div className="on-shell bg-shell px-4 pb-3 sm:px-6">{signal}</div>}
 
       {below}
 
+      <div className="relative flex min-h-0 flex-1">
+      {menuOpen && wide && (
+        <aside id="menu" aria-labelledby="menu-title" className="w-72 shrink-0 border-r border-line bg-surface">
+          <MenuSidebar ordered={ordered} />
+        </aside>
+      )}
+      {menuOpen && !wide && (
+        <>
+          <div className="fixed inset-0 z-20 bg-shell/40" onClick={() => setMenuOpen(false)} aria-hidden />
+          <aside
+            id="menu"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="menu-title"
+            className="slide-in fixed inset-y-0 left-0 z-30 w-[min(20rem,88vw)] bg-surface shadow-xl"
+          >
+            <MenuSidebar ordered={ordered} onClose={() => setMenuOpen(false)} />
+          </aside>
+        </>
+      )}
       <main className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 sm:p-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,3.4fr)_minmax(0,4fr)] lg:overflow-hidden">
         <div className="flex min-h-[420px] flex-col lg:min-h-0">
           <Transcript view={view} customer={live ? "You" : "Customer"} idle={live ? undefined : "Press Play to hear the call."} />
@@ -63,6 +127,7 @@ export function Dashboard({
           <Scorecard view={view} />
         </div>
       </main>
+      </div>
     </div>
   );
 }

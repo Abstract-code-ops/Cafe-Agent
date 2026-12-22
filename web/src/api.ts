@@ -37,3 +37,27 @@ async function json<T>(r: Response): Promise<T> {
 export const getToken = () => fetch("/api/token", { method: "POST" }).then((r) => json<Connection>(r));
 export const listCalls = () => fetch("/api/calls").then((r) => json<CallSummary[]>(r));
 export const getCall = (id: string) => fetch(`/api/calls/${id}`).then((r) => json<SavedCall>(r));
+
+export type MenuItem = {
+  id: string;
+  name: string;
+  category: "drink" | "food";
+  sizes: { name: string; price_cents: number }[];
+  price_cents: number | null;
+  milk: boolean;
+  temperatures: string[];
+  modifiers: string[];
+};
+export type PricedOption = { id: string; name: string; price_cents: number };
+export type Menu = { currency: string; items: MenuItem[]; milks: PricedOption[]; default_milk: string; modifiers: PricedOption[] };
+
+let menuRequest: Promise<Menu> | null = null;
+/** The menu never changes while the page is open, so it is fetched once. */
+export function getMenu(): Promise<Menu> {
+  menuRequest ??= fetch("/api/menu").then((r) => {
+    if (!r.ok) throw new Error(`menu: ${r.status}`);
+    return r.json();
+  });
+  menuRequest.catch(() => (menuRequest = null));
+  return menuRequest;
+}

@@ -15,6 +15,24 @@ import { type Connection, getToken } from "../api";
 import { type AgentEvent, applyEvent, clock, emptyView } from "../state";
 import { Button, Centered, Dashboard } from "./Dashboard";
 import { Icon } from "./Icon";
+import { analyseTrack } from "../audioGraph";
+import { Spectrogram } from "./Spectrogram";
+
+/** An analyser on a live track, rebuilt when the track changes. */
+function useTrackAnalyser(track: MediaStreamTrack | undefined): AnalyserNode | null {
+  const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+  useEffect(() => {
+    if (!track) return setAnalyser(null);
+    try {
+      const { analyser, stop } = analyseTrack(track);
+      setAnalyser(analyser);
+      return stop;
+    } catch {
+      setAnalyser(null);
+    }
+  }, [track]);
+  return analyser;
+}
 
 const decoder = new TextDecoder();
 const NO_AGENT_AFTER_MS = 15_000;
@@ -53,7 +71,7 @@ function InCall({ conn, notice, onEnded }: { conn: Connection; notice: string | 
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [noAgent, setNoAgent] = useState(false);
   const room = useRoomContext();
-  const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
+  const { localParticipant, isMicrophoneEnabled, microphoneTrack } = useLocalParticipant();
   const { state: agentState, audioTrack } = useVoiceAssistant();
 
   useDataChannel("events", (msg) => {
@@ -88,11 +106,23 @@ function InCall({ conn, notice, onEnded }: { conn: Connection; notice: string | 
   }, [view.endReason, view.callId, onEnded]);
 
   const ended = !!view.endReason;
+  const micAnalyser = useTrackAnalyser(microphoneTrack?.track?.mediaStreamTrack);
+  const agentAnalyser = useTrackAnalyser(audioTrack?.publication?.track?.mediaStreamTrack);
   return (
     <Dashboard
       view={view}
       live
       meter={!ended && <BarVisualizer state={agentState} trackRef={audioTrack} barCount={5} aria-label="Agent voice level" />}
+      signal={
+        <Spectrogram
+          running={!ended}
+          voices={[
+            { label: "You", analyser: isMicrophoneEnabled ? micAnalyser : null },
+            { label: "Agent", analyser: agentAnalyser },
+          ]}
+          note={!isMicrophoneEnabled && !ended ? "Muted" : undefined}
+        />
+      }
       controls={
         <>
           <Timer startedAt={startedAt} max={conn.max_seconds} ended={ended} />

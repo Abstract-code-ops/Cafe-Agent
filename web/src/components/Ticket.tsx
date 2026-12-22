@@ -60,7 +60,7 @@ export function Ticket({ view }: { view: CallView }) {
           <span className="text-sm font-bold">Total</span>
           <span className="text-xl font-bold tabular-nums" aria-live="polite">{money(cart?.total_cents ?? 0)}</span>
         </div>
-        <p className="px-5 pb-4 text-center text-xs text-muted">Only the agent's tools can change this ticket.</p>
+        <p className="px-5 pb-4 text-center text-xs text-muted text-pretty">Only the agent's tools can change this ticket.</p>
       </div>
       <div className="perforated" aria-hidden />
     </section>

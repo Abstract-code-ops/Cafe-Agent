@@ -55,6 +55,11 @@ Open http://localhost:8000 (in Codespaces: the forwarded port 8000 from the Port
 creates a fresh LiveKit room, and the agent joins it. **Recorded calls** replays any saved call with its
 audio, the transcript, ticket and scorecard moving in step.
 
+The **Menu** button shows the café menu beside the panels (an overlay on phones); items already on the
+ticket are tinted. The band under the header is a spectrogram of both voices, customer on top and agent
+below, from 80 Hz to 8 kHz: live from the microphone and the agent's track during a call, and from the
+saved stereo recording during a replay.
+
 Working on the UI: keep `python -m cafe_agent.web` running and use `cd web && npm run dev`
 (http://localhost:5173, reloads on save). UI tests: `cd web && npm test`.
 

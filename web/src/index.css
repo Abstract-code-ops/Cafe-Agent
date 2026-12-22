@@ -86,6 +86,9 @@ a { text-underline-offset: 3px; }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .rise { animation: rise 200ms var(--ease-out-expo); }
 
+@keyframes slide-in { from { transform: translateX(-16px); opacity: 0; } to { transform: none; opacity: 1; } }
+.slide-in { animation: slide-in 220ms var(--ease-out-expo); }
+
 @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
 .dots span { animation: blink 1.2s infinite; }
 .dots span:nth-child(2) { animation-delay: .2s; }
@@ -108,5 +111,5 @@ details > summary::-webkit-details-marker { display: none; }
 details[open] .chev { transform: rotate(180deg); }
 
 @media (prefers-reduced-motion: reduce) {
-  .flash, .rise, .dots span { animation: none; }
+  .flash, .rise, .slide-in, .dots span { animation: none; }
 }

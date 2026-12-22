@@ -97,3 +97,13 @@ def test_token_needs_livekit_keys(client, monkeypatch):
         monkeypatch.setenv(k, "")
     r = client.post("/api/token")
     assert r.status_code == 503 and "LIVEKIT_URL" in r.json()["detail"]
+
+
+def test_menu(client):
+    m = client.get("/api/menu").json()
+    names = {i["name"]: i for i in m["items"]}
+    assert names["Latte"]["sizes"][0] == {"name": "small", "price_cents": 425}
+    assert names["Latte"]["milk"] and "iced" in names["Latte"]["temperatures"]
+    assert names["Butter Croissant"]["category"] == "food" and names["Butter Croissant"]["price_cents"] == 350
+    assert any(x["name"] == "oat milk" and x["price_cents"] == 60 for x in m["milks"])
+    assert m["default_milk"] == "whole milk"

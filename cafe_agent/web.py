@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .audio import audio_offset_ms
 from .events import read_jsonl
+from .menu import MENU_PATH
 
 load_dotenv()
 
@@ -157,6 +158,40 @@ def call_audio(call_id: str) -> FileResponse:
     if not audio.exists():
         raise HTTPException(404, "this call has no audio")
     return FileResponse(audio, media_type="audio/ogg")
+
+
+def menu_view(raw: dict) -> dict:
+    """The menu as the sidebar shows it: prices in cents, options by display name."""
+
+    def priced(table: dict, ids=None) -> list[dict]:
+        return [{"id": k, "name": v["name"], "price_cents": v["price_cents"]}
+                for k, v in table.items() if ids is None or k in ids]
+
+    items = []
+    for iid, it in raw["items"].items():
+        sizes = it.get("sizes")
+        items.append({
+            "id": iid,
+            "name": it["name"],
+            "category": it["category"],
+            "sizes": [{"name": n, "price_cents": c} for n, c in sizes.items()] if sizes else [],
+            "price_cents": it.get("price_cents"),
+            "milk": bool(it.get("milk")),
+            "temperatures": it.get("temperatures") or [],
+            "modifiers": [raw["modifiers"][m]["name"] for m in it.get("modifiers") or []],
+        })
+    return {
+        "currency": raw.get("currency", "USD"),
+        "items": items,
+        "milks": priced(raw["milks"]),
+        "default_milk": raw["milks"][raw["default_milk"]]["name"],
+        "modifiers": priced(raw["modifiers"]),
+    }
+
+
+@app.get("/api/menu")
+def menu() -> dict:
+    return menu_view(json.loads(MENU_PATH.read_text()))
 
 
 @app.get("/api/health")

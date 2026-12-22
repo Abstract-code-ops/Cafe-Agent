@@ -13,6 +13,8 @@ const PATHS = {
   hangUp: "M3.5 14.5c4.7-4.2 12.3-4.2 17 0l-1.8 2.6-3.3-1.3-.4-2.4a11 11 0 0 0-6 0l-.4 2.4-3.3 1.3z",
   chevron: "M7 10l5 5 5-5",
   volume: "M4.5 9.5h3l4-3.5v12l-4-3.5h-3zM15.5 9a4 4 0 0 1 0 6",
+  menu: "M4 5.5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5.5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z",
+  close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
 } as const;
 
 export type IconName = keyof typeof PATHS;
