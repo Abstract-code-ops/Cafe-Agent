@@ -61,3 +61,22 @@ export function getMenu(): Promise<Menu> {
   menuRequest.catch(() => (menuRequest = null));
   return menuRequest;
 }
+
+export type Config = { show_saved_calls: boolean; can_delete: boolean };
+export async function getConfig(): Promise<Config> {
+  const r = await fetch("/api/config");
+  if (!r.ok) throw new Error(`config: ${r.status}`);
+  return r.json();
+}
+
+async function send(method: string, url: string): Promise<void> {
+  const r = await fetch(url, { method });
+  if (!r.ok) {
+    const body = await r.json().catch(() => null);
+    throw new Error(body?.detail ?? `${r.status} ${r.statusText}`);
+  }
+}
+
+/** Moves the call's files to logs/deleted/ on the server; restoreCall undoes it. */
+export const deleteCall = (id: string) => send("DELETE", `/api/calls/${id}`);
+export const restoreCall = (id: string) => send("POST", `/api/calls/${id}/restore`);

@@ -12,6 +12,7 @@ from cafe_agent.events import Event, write_jsonl
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("CALL_LOG_DIR", str(tmp_path))
     monkeypatch.delenv("SHOW_SAVED_CALLS", raising=False)
+    monkeypatch.delenv("ALLOW_DELETE", raising=False)
     return TestClient(web.app)
 
 
@@ -107,3 +108,36 @@ def test_menu(client):
     assert names["Butter Croissant"]["category"] == "food" and names["Butter Croissant"]["price_cents"] == 350
     assert any(x["name"] == "oat milk" and x["price_cents"] == 60 for x in m["milks"])
     assert m["default_milk"] == "whole milk"
+
+
+def test_delete_moves_a_call_and_its_files_and_restore_brings_them_back(client, tmp_path):
+    log = save_call(tmp_path)
+    other = save_call(tmp_path, name="20261222T090000_aaaa11112222")
+    stem = log.name[: -len(".jsonl")]
+    for ext in (".txt", ".stt.json", ".stt.log"):
+        (tmp_path / f"{stem}{ext}").write_text("x")
+
+    r = client.delete("/api/calls/85cc86")
+    assert r.status_code == 200
+    assert sorted(r.json()["moved"]) == sorted(f"{stem}{e}" for e in (".jsonl", ".ogg", ".txt", ".stt.json", ".stt.log"))
+    assert not log.exists() and (tmp_path / "deleted" / log.name).exists()
+    assert other.exists() and other.with_suffix(".ogg").exists()  # the other call is untouched
+    assert [c["id"] for c in client.get("/api/calls").json()] == ["aaaa11112222"]
+    assert client.get("/api/calls/85cc86").status_code == 404
+
+    assert client.post("/api/calls/85cc86/restore").status_code == 200
+    assert log.exists() and log.with_suffix(".ogg").exists() and (tmp_path / f"{stem}.stt.json").exists()
+    assert client.post("/api/calls/85cc86/restore").status_code == 404
+
+
+def test_delete_can_be_turned_off(client, tmp_path, monkeypatch):
+    log = save_call(tmp_path)
+    assert client.get("/api/config").json() == {"show_saved_calls": True, "can_delete": True}
+    monkeypatch.setenv("ALLOW_DELETE", "0")
+    assert client.get("/api/config").json()["can_delete"] is False
+    assert client.delete("/api/calls/85cc86").status_code == 403
+    assert log.exists()
+    monkeypatch.setenv("ALLOW_DELETE", "1")
+    monkeypatch.setenv("SHOW_SAVED_CALLS", "0")
+    assert client.delete("/api/calls/85cc86").status_code == 403
+    assert client.delete("/api/calls/zz..").status_code in (400, 403, 404)

@@ -15,6 +15,8 @@ const PATHS = {
   volume: "M4.5 9.5h3l4-3.5v12l-4-3.5h-3zM15.5 9a4 4 0 0 1 0 6",
   menu: "M4 5.5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5.5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z",
   close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
+  trash: "M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 10.5v6M14 10.5v6",
+  undo: "M9 7.5L5 11.5l4 4M5.5 11.5h9a4.5 4.5 0 0 1 0 9H12",
 } as const;
 
 export type IconName = keyof typeof PATHS;

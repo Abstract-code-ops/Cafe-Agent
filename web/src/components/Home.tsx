@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { type CallSummary, listCalls } from "../api";
+import { type CallSummary, deleteCall, getConfig, listCalls, restoreCall } from "../api";
 import { type Status, END_REASONS, clock, money } from "../state";
 import { Icon } from "./Icon";
 import { StatusIcon } from "./Scorecard";
@@ -8,19 +8,58 @@ function when(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-function CallRow({ c }: { c: CallSummary }) {
+const title = (c: CallSummary) => c.label || (c.first_words ? `“${c.first_words}”` : "Unnamed call");
+
+function CallRow({ c, canDelete, onDelete }: { c: CallSummary; canDelete: boolean; onDelete: (c: CallSummary) => Promise<void> }) {
   const status = (["pass", "warn", "fail"].includes(c.overall ?? "") ? c.overall : "pending") as Status;
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  if (confirming) {
+    return (
+      <li
+        className="flex flex-wrap items-center gap-x-4 gap-y-2 bg-[#fdf1ef] px-4 py-3.5"
+        onKeyDown={(e) => e.key === "Escape" && setConfirming(false)}
+      >
+        <p className="min-w-0 flex-1 text-sm">
+          <b className="font-semibold">Delete this call?</b> <span className="text-muted">{title(c)}</span>
+          <span className="block text-xs text-muted">Its log and audio move to logs/deleted/, so you can undo.</span>
+        </p>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setConfirming(false)}
+            className="inline-flex h-9 items-center rounded-full border border-line bg-surface px-4 text-sm font-semibold hover:bg-ground pointer-coarse:h-11"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              await onDelete(c).finally(() => setBusy(false));
+            }}
+            className="inline-flex h-9 items-center gap-2 rounded-full bg-fail px-4 text-sm font-semibold text-white hover:bg-[#9a1d13] disabled:opacity-60 pointer-coarse:h-11"
+          >
+            <Icon name="trash" />
+            {busy ? "Deleting…" : "Delete call"}
+          </button>
+        </div>
+      </li>
+    );
+  }
+
   return (
-    <li>
+    <li className="group flex items-stretch">
       <a
         href={`#/replay/${c.id}`}
-        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3.5 transition-colors duration-150 hover:bg-ground sm:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]"
+        className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-3.5 pl-4 pr-2 transition-colors duration-150 hover:bg-ground sm:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]"
       >
         <StatusIcon status={status} />
         <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold">
-            {c.label || (c.first_words ? `“${c.first_words}”` : "Unnamed call")}
-          </span>
+          <span className="block truncate text-sm font-semibold">{title(c)}</span>
           <span className="block truncate text-xs text-muted">
             {when(c.started)} · {clock(c.seconds * 1000)} · {c.end_reason ? END_REASONS[c.end_reason] ?? "Ended" : "No end recorded"}
           </span>
@@ -36,6 +75,17 @@ function CallRow({ c }: { c: CallSummary }) {
           {c.has_audio ? "Replay" : "Replay, no audio"}
         </span>
       </a>
+      {canDelete && (
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="grid w-11 shrink-0 place-items-center text-muted transition-colors duration-150 hover:bg-[#fdf1ef] hover:text-fail"
+          aria-label={`Delete ${title(c)}`}
+          title="Delete this call"
+        >
+          <Icon name="trash" className="size-4" />
+        </button>
+      )}
     </li>
   );
 }
@@ -43,12 +93,43 @@ function CallRow({ c }: { c: CallSummary }) {
 export function Home() {
   const [calls, setCalls] = useState<CallSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [canDelete, setCanDelete] = useState(false);
+  const [deleted, setDeleted] = useState<{ call: CallSummary; index: number } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
+    getConfig().then((c) => setCanDelete(c.can_delete), () => setCanDelete(false));
     listCalls().then(setCalls).catch(() => {
       setFailed(true);
       setCalls([]);
     });
   }, []);
+
+  const remove = async (c: CallSummary) => {
+    setProblem(null);
+    try {
+      await deleteCall(c.id);
+      setDeleted({ call: c, index: calls?.findIndex((x) => x.id === c.id) ?? 0 });
+      setCalls((list) => list?.filter((x) => x.id !== c.id) ?? null);
+    } catch (e) {
+      setProblem(`Couldn't delete the call: ${(e as Error).message}`);
+    }
+  };
+
+  const undo = async () => {
+    if (!deleted) return;
+    setProblem(null);
+    try {
+      await restoreCall(deleted.call.id);
+      setCalls((list) => {
+        const next = [...(list ?? [])];
+        next.splice(Math.max(0, deleted.index), 0, deleted.call);
+        return next;
+      });
+      setDeleted(null);
+    } catch (e) {
+      setProblem(`Couldn't restore the call: ${(e as Error).message}`);
+    }
+  };
 
   return (
     <div className="h-full overflow-y-auto">
@@ -94,6 +175,37 @@ export function Home() {
           <h2 id="recorded" className="font-display text-2xl">Recorded calls</h2>
           <p className="mt-1 text-sm text-muted">Play a call back with its audio. The transcript, ticket and scorecard move with it.</p>
           {calls === null && <p className="mt-6 text-sm text-muted" role="status">Loading calls…</p>}
+          <div aria-live="polite">
+            {deleted && (
+              <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-shell px-4 py-2.5 text-sm text-on-shell on-shell">
+                <span className="min-w-0 flex-1">
+                  <b className="font-semibold">Call deleted</b>{" "}
+                  <span className="text-on-shell-muted">{title(deleted.call)}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={undo}
+                  className="inline-flex h-9 items-center gap-2 rounded-full px-3 font-semibold text-accent-bright hover:bg-shell-line pointer-coarse:h-11"
+                >
+                  <Icon name="undo" />
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleted(null)}
+                  className="grid size-9 place-items-center rounded-full text-on-shell-muted hover:bg-shell-line hover:text-on-shell pointer-coarse:size-11"
+                  aria-label="Dismiss"
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
+            )}
+            {problem && (
+              <p role="alert" className="mt-5 rounded-xl border border-fail/30 bg-[#fdf1ef] px-4 py-3 text-sm text-fail">
+                {problem}
+              </p>
+            )}
+          </div>
           {calls?.length === 0 && (
             <p className="mt-6 rounded-xl border border-dashed border-line px-5 py-6 text-sm text-muted">
               {failed
@@ -104,7 +216,7 @@ export function Home() {
           {calls && calls.length > 0 && (
             <ul className="mt-5 divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
               {calls.map((c) => (
-                <CallRow key={c.id} c={c} />
+                <CallRow key={c.id} c={c} canDelete={canDelete} onDelete={remove} />
               ))}
             </ul>
           )}

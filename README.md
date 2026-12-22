@@ -60,6 +60,10 @@ ticket are tinted. The band under the header is a spectrogram of both voices, cu
 below, from 80 Hz to 8 kHz: live from the microphone and the agent's track during a call, and from the
 saved stereo recording during a replay.
 
+The bin icon on a recorded call deletes it after a confirm. Its log, audio and STT files move to
+`logs/deleted/` (Undo puts them back; delete that folder to erase them for good). Set `ALLOW_DELETE=0`
+to turn deleting off, as you should for the public demo.
+
 Working on the UI: keep `python -m cafe_agent.web` running and use `cd web && npm run dev`
 (http://localhost:5173, reloads on save). UI tests: `cd web && npm test`.
 

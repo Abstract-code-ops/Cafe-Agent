@@ -46,6 +46,15 @@ def show_saved_calls() -> bool:
     return os.getenv("SHOW_SAVED_CALLS", "1") != "0"
 
 
+def can_delete() -> bool:
+    """Recorded calls can be deleted from the page unless ALLOW_DELETE=0 (turn it off for the public demo)."""
+    return show_saved_calls() and os.getenv("ALLOW_DELETE", "1") != "0"
+
+
+def trash_dir() -> Path:
+    return log_dir() / "deleted"
+
+
 # ---------------------------------------------------------------- live calls
 @app.post("/api/token")
 def token() -> dict:
@@ -158,6 +167,49 @@ def call_audio(call_id: str) -> FileResponse:
     if not audio.exists():
         raise HTTPException(404, "this call has no audio")
     return FileResponse(audio, media_type="audio/ogg")
+
+
+def _call_files(log: Path) -> list[Path]:
+    """A call's log and everything saved beside it: audio, transcript, STT results."""
+    stem = log.name[: -len(".jsonl")]
+    return sorted(f for f in log.parent.iterdir() if f.is_file() and f.name.startswith(stem + "."))
+
+
+def _move(files: list[Path], dest: Path) -> list[str]:
+    dest.mkdir(parents=True, exist_ok=True)
+    clash = [f.name for f in files if (dest / f.name).exists()]
+    if clash:
+        raise HTTPException(409, f"{dest} already has {', '.join(clash)}")
+    for f in files:
+        f.rename(dest / f.name)
+    return [f.name for f in files]
+
+
+@app.delete("/api/calls/{call_id}")
+def delete_call(call_id: str) -> dict:
+    """Move a call's files into logs/deleted/, so a mistake can be undone."""
+    if not can_delete():
+        raise HTTPException(403, "deleting calls is turned off (ALLOW_DELETE=0)")
+    log = _find(call_id)
+    return {"id": call_id, "moved": _move(_call_files(log), trash_dir())}
+
+
+@app.post("/api/calls/{call_id}/restore")
+def restore_call(call_id: str) -> dict:
+    if not can_delete():
+        raise HTTPException(403, "deleting calls is turned off (ALLOW_DELETE=0)")
+    if not CALL_ID.match(call_id):
+        raise HTTPException(400, "bad call id")
+    trash = trash_dir()
+    logs = [f for f in trash.glob("*.jsonl") if (m := LOG_NAME.match(f.name)) and m[2].startswith(call_id)] if trash.is_dir() else []
+    if len(logs) != 1:
+        raise HTTPException(404, "no such deleted call")
+    return {"id": call_id, "moved": _move(_call_files(logs[0]), log_dir())}
+
+
+@app.get("/api/config")
+def config() -> dict:
+    return {"show_saved_calls": show_saved_calls(), "can_delete": can_delete()}
 
 
 def menu_view(raw: dict) -> dict:
