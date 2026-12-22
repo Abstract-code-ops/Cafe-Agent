@@ -42,6 +42,7 @@ def test_lists_saved_calls_newest_first(client, tmp_path):
     assert (c["seconds"], c["end_reason"], c["overall"], c["items"], c["total_cents"], c["has_audio"]) == \
         (9, "order_complete", "pass", 1, 425, True)
     assert calls[1]["has_audio"] is False
+    assert c["first_words"] == "a large americano"
 
 
 def test_one_call_with_events_and_audio(client, tmp_path):

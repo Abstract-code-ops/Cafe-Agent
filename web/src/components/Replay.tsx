@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { type SavedCall, getCall } from "../api";
 import { buildView, clock } from "../state";
 import { Button, Centered, Dashboard } from "./Dashboard";
+import { Icon } from "./Icon";
 
 const SPEEDS = [1, 1.5, 2];
 
@@ -30,13 +31,13 @@ export function Replay({ id }: { id: string }) {
   if (error) {
     return (
       <Centered>
-        <h1 className="font-serif text-2xl">Can't open this call</h1>
-        <p className="mt-2 text-sm text-muted">{error}</p>
-        <a href="#/" className="mt-6 inline-block text-sm font-medium text-crema-dark underline">Back</a>
+        <h1 className="font-display text-2xl">Can't open this call</h1>
+        <p className="mt-2 text-sm text-muted">{error}. It may have been renamed or deleted from the logs folder.</p>
+        <a href="#/" className="mt-6 inline-block text-sm font-semibold text-accent underline">Back to recorded calls</a>
       </Centered>
     );
   }
-  if (!call) return <Centered><p className="text-sm text-muted">Loading the call…</p></Centered>;
+  if (!call) return <Centered><p className="text-sm text-muted" role="status">Loading the call…</p></Centered>;
   return <Player call={call} />;
 }
 
@@ -101,7 +102,20 @@ function Player({ call }: { call: SavedCall }) {
     if (audio.current && call.audio_url) audio.current.currentTime = Math.max(0, (ms - offset) / 1000);
   };
 
+  // Space plays and pauses, like any media player (unless a control has focus).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.code !== "Space" || ["BUTTON", "INPUT", "A", "SUMMARY"].includes(t.tagName)) return;
+      e.preventDefault();
+      toggle();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const start = view.startMs ?? events[0]?.t_ms ?? 0;
+  const atEnd = pos >= duration - 300; // the audio clock can stop a little short of the computed end
   return (
     <div className="flex h-full flex-col">
       {call.audio_url && (
@@ -113,7 +127,7 @@ function Player({ call }: { call: SavedCall }) {
           onPause={() => setPlaying(false)}
           onEnded={() => {
             setPlaying(false);
-            setPos(lastMs);
+            setPos(duration);
           }}
           onLoadedMetadata={(e) => {
             const d = e.currentTarget.duration;
@@ -126,18 +140,24 @@ function Player({ call }: { call: SavedCall }) {
         live={false}
         controls={
           <>
-            <Button kind="primary" onClick={toggle}>{playing ? "Pause" : pos > 0 && pos < duration ? "Resume" : "Play"}</Button>
+            <Button kind="primary" onClick={toggle}>
+              <Icon name={playing ? "pause" : "play"} />
+              {playing ? "Pause" : atEnd ? "Play again" : pos > 0 ? "Resume" : "Play"}
+            </Button>
             <Button
               onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])}
-              title="Playback speed"
+              label={`Playback speed ${speed} times, change`}
             >
-              {speed}×
+              <span className="tabular-nums">{speed}×</span>
             </Button>
-            <Button onClick={() => seek(duration)} title="Jump to the end of the call">End</Button>
+            <Button onClick={() => seek(duration)} disabled={atEnd}>
+              <Icon name="skip" />
+              Skip to end
+            </Button>
           </>
         }
-        footer={
-          <div className="flex items-center gap-3 border-b border-line bg-card/40 px-4 py-2 sm:px-6">
+        below={
+          <div className="flex items-center gap-3 border-b border-line bg-surface px-4 py-2.5 sm:px-6">
             <span className="w-10 font-mono text-xs tabular-nums text-muted">{clock(pos - start)}</span>
             <input
               type="range"
@@ -146,11 +166,12 @@ function Player({ call }: { call: SavedCall }) {
               step={100}
               value={Math.min(pos, duration)}
               onChange={(e) => seek(Number(e.target.value))}
-              className="flex-1 accent-[var(--color-crema)]"
+              className="h-6 flex-1 cursor-pointer"
               aria-label="Position in the call"
+              aria-valuetext={`${clock(pos - start)} of ${clock(duration - start)}`}
             />
             <span className="w-10 font-mono text-xs tabular-nums text-muted">{clock(duration - start)}</span>
-            {!call.audio_url && <span className="text-xs text-muted">no audio saved for this call</span>}
+            {!call.audio_url && <span className="text-xs text-muted">No audio was saved for this call</span>}
           </div>
         }
       />

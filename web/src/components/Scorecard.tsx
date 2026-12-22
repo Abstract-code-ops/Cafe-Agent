@@ -1,38 +1,36 @@
 import { type CallView, type Metric, type Status, median } from "../state";
+import { Icon, type IconName } from "./Icon";
 import { Panel } from "./Panel";
 
-export const STATUS: Record<Status, { label: string; color: string; icon: string }> = {
-  pending: { label: "Waiting", color: "var(--color-pending)", icon: "○" },
-  pass: { label: "Pass", color: "var(--color-pass)", icon: "✓" },
-  warn: { label: "Check", color: "var(--color-warn)", icon: "!" },
-  fail: { label: "Fail", color: "var(--color-fail)", icon: "✕" },
+export const STATUS: Record<Status, { label: string; text: string; bg: string; icon: IconName }> = {
+  pending: { label: "Not yet", text: "text-muted", bg: "bg-pending", icon: "pending" },
+  pass: { label: "Pass", text: "text-pass", bg: "bg-pass", icon: "check" },
+  warn: { label: "Check", text: "text-warn", bg: "bg-warn", icon: "alert" },
+  fail: { label: "Fail", text: "text-fail", bg: "bg-fail", icon: "x" },
 };
 
 const EXPLAIN: Record<string, string> = {
   tool_correctness: "Every tool call matched its schema and used real menu items and options.",
-  slot_accuracy: "When you changed your mind, the agent changed the order in the same turn.",
-  task_completion: "Every item is complete, the order was read back, and you said yes before it was placed.",
-  faithfulness: "Everything the agent said exists on the menu, and every price it said matches the computed total.",
-  interruption_recovery: "Talking over the agent stops it fast; coughs and noise don't derail the order.",
+  slot_accuracy: "When the customer changed their mind, the agent changed the order in the same turn.",
+  task_completion: "Every item is complete, the order was read back, and the customer said yes before it was placed.",
+  faithfulness: "Every item the agent named is on the menu, and every price it said matches the computed total.",
+  interruption_recovery: "Talking over the agent stops it quickly, and coughs or noise don't derail the order.",
 };
 
-function Ring({ score, status }: { score: number | null; status: Status }) {
-  const r = 30;
-  const c = 2 * Math.PI * r;
-  const pct = score ?? 0;
+export function StatusIcon({ status, size = "size-6" }: { status: Status; size?: string }) {
+  const s = STATUS[status];
   return (
-    <svg viewBox="0 0 72 72" className="size-20 shrink-0" role="img" aria-label={`Score ${score ?? "pending"}`}>
-      <circle cx="36" cy="36" r={r} fill="none" stroke="var(--color-line)" strokeWidth="7" />
-      <circle
-        cx="36" cy="36" r={r} fill="none" stroke={STATUS[status].color} strokeWidth="7" strokeLinecap="round"
-        strokeDasharray={`${(pct / 100) * c} ${c}`} transform="rotate(-90 36 36)"
-        style={{ transition: "stroke-dasharray .6s ease, stroke .3s" }}
-      />
-      <text x="36" y="41" textAnchor="middle" className="fill-ink font-mono text-[17px] font-bold">
-        {score == null ? "–" : Math.round(score)}
-      </text>
-    </svg>
+    <span className={`grid ${size} shrink-0 place-items-center rounded-full text-white transition-colors duration-200 ${s.bg}`}>
+      <Icon name={s.icon} className="size-3.5" label={s.label} />
+    </span>
   );
+}
+
+function verdict(metrics: Metric[]): string {
+  const started = metrics.filter((m) => m.status !== "pending");
+  if (!started.length) return "Checks start as the call goes";
+  const pass = started.filter((m) => m.status === "pass").length;
+  return `${pass} of ${started.length} checks pass`;
 }
 
 function MetricRow({ m }: { m: Metric }) {
@@ -40,26 +38,21 @@ function MetricRow({ m }: { m: Metric }) {
   return (
     <li className="border-b border-line last:border-0">
       <details className="group">
-        <summary className="flex cursor-pointer list-none items-start gap-3 px-4 py-3 hover:bg-paper/60">
-          <span
-            className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-bold text-white transition-colors"
-            style={{ background: s.color }}
-            aria-label={s.label}
-          >
-            {s.icon}
-          </span>
+        <summary className="flex cursor-pointer list-none items-start gap-3 px-4 py-3 transition-colors duration-150 hover:bg-ground">
+          <StatusIcon status={m.status} />
           <span className="min-w-0 flex-1">
-            <span className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium">{m.name}</span>
-              <span className="text-[11px] font-medium" style={{ color: s.color }}>{s.label}</span>
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="text-sm font-semibold">{m.name}</span>
+              <span className={`text-xs font-semibold ${s.text}`}>{s.label}</span>
             </span>
             <span className="block text-xs text-muted">{m.summary}</span>
           </span>
+          <Icon name="chevron" className="chev mt-1 size-4 shrink-0 text-muted transition-transform duration-200" />
         </summary>
-        <div className="space-y-1.5 px-4 pb-3 pl-12 text-xs text-muted">
-          <p className="text-ink/70">{EXPLAIN[m.key]}</p>
+        <div className="space-y-1.5 pb-3.5 pl-13 pr-4 text-xs">
+          <p className="text-ink/80">{EXPLAIN[m.key]}</p>
           {m.details.map((d, i) => (
-            <p key={i} className="font-mono text-[11px]">{d}</p>
+            <p key={i} className="font-mono text-[11px] text-muted">{d}</p>
           ))}
         </div>
       </details>
@@ -69,9 +62,9 @@ function MetricRow({ m }: { m: Metric }) {
 
 function Latency({ label, ms }: { label: string; ms: number | null }) {
   return (
-    <div className="flex-1 px-3 py-2.5 text-center">
-      <div className="font-mono text-sm font-semibold tabular-nums">{ms == null ? "–" : `${(ms / 1000).toFixed(2)}s`}</div>
-      <div className="text-[10px] uppercase tracking-wide text-muted">{label}</div>
+    <div className="flex flex-1 flex-col-reverse px-3 py-3">
+      <dt className="text-xs text-muted">{label}</dt>
+      <dd className="font-mono text-base font-semibold tabular-nums">{ms == null ? "–" : `${(ms / 1000).toFixed(2)} s`}</dd>
     </div>
   );
 }
@@ -81,41 +74,33 @@ export function Scorecard({ view }: { view: CallView }) {
   const overall = card?.overall ?? "pending";
   return (
     <Panel
-      title="Live scorecard"
-      hint="Deterministic checks on the event log, no AI judge"
-      right={
-        card?.final ? (
-          <span className="rounded-full bg-ink px-2 py-0.5 text-[11px] font-medium text-white">Final</span>
-        ) : (
-          <span className="flex items-center gap-1.5 text-[11px] text-muted">
-            <span className="size-1.5 animate-pulse rounded-full bg-crema" /> Live
-          </span>
-        )
-      }
+      title="Scorecard"
+      hint="Rule-based checks on the call's event log, no AI judge"
+      right={<span className="text-xs font-semibold text-muted">{card?.final ? "Final" : card ? "Updating" : ""}</span>}
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div className="flex items-center gap-4 px-4 py-4">
-          <Ring score={card?.score ?? null} status={overall} />
-          <div>
-            <div className="text-lg font-semibold" style={{ color: STATUS[overall].color }}>
-              {card ? { pending: "Getting started", pass: "All good", warn: "Worth a look", fail: "Something went wrong" }[overall] : "Waiting for the call"}
-            </div>
-            <p className="text-xs text-muted">Pass counts 1, check ½, fail 0, over the checks that have started.</p>
+        <div className="flex items-center gap-3 px-4 py-4">
+          <StatusIcon status={overall} size="size-9" />
+          <div className="min-w-0 flex-1">
+            <p className={`text-base font-semibold ${STATUS[overall].text}`}>{card ? verdict(card.metrics) : "Waiting for the call"}</p>
+            <p className="text-xs text-muted" title="Pass counts 1, check ½, fail 0, averaged over the checks that have started">
+              Score {card?.score == null ? "–" : Math.round(card.score)} / 100
+            </p>
           </div>
         </div>
         <ul className="border-t border-line">
           {(card?.metrics ?? []).map((m) => (
             <MetricRow key={m.key} m={m} />
           ))}
-          {!card && <li className="px-4 py-6 text-center text-sm text-muted">The checks appear once the call starts.</li>}
+          {!card && <li className="px-4 py-8 text-center text-sm text-muted">Five checks appear once the call starts.</li>}
         </ul>
         <div className="mt-auto border-t border-line">
-          <div className="px-4 pt-2.5 text-[11px] font-medium text-muted">Typical response time (median)</div>
-          <div className="flex divide-x divide-line">
+          <p className="px-4 pt-3 text-xs font-semibold text-muted">Response time, median</p>
+          <dl className="flex divide-x divide-line">
             <Latency label="End of turn" ms={median(view.latency.end_of_turn)} />
-            <Latency label="LLM first token" ms={median(view.latency.llm_ttft)} />
+            <Latency label="First LLM token" ms={median(view.latency.llm_ttft)} />
             <Latency label="Voice starts" ms={median(view.latency.tts_ttfb)} />
-          </div>
+          </dl>
         </div>
       </div>
     </Panel>

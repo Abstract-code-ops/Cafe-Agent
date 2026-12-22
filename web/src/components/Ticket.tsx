@@ -1,10 +1,9 @@
 import { type CallView, type CartLine, type Phase, money } from "../state";
-import { Panel } from "./Panel";
 
-const PHASE: Record<Phase, { label: string; className: string }> = {
-  ordering: { label: "Taking order", className: "bg-line/60 text-ink/70" },
-  awaiting_confirmation: { label: "Read back, waiting for yes", className: "bg-warn/15 text-warn" },
-  confirmed: { label: "Confirmed", className: "bg-pass/15 text-pass" },
+const PHASE: Record<Phase, string> = {
+  ordering: "Taking the order",
+  awaiting_confirmation: "Read back, waiting for a yes",
+  confirmed: "Confirmed by the customer",
 };
 
 function details(l: CartLine): string {
@@ -12,58 +11,58 @@ function details(l: CartLine): string {
   return parts.filter(Boolean).join(" · ").replaceAll("_", " ");
 }
 
+/** The order ticket is the column itself: a receipt, changed only by the agent's tools. */
 export function Ticket({ view }: { view: CallView }) {
   const cart = view.cart;
-  const phase = cart ? PHASE[cart.phase] : null;
   return (
-    <Panel
-      title="Order ticket"
-      hint="Changed only by the agent's tools"
-      right={phase && <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${phase.className}`}>{phase.label}</span>}
-    >
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
-        <div className="relative rounded-t-md bg-card font-mono text-[13px] shadow-[0_1px_0_var(--color-line),0_6px_16px_-8px_rgb(42_29_21/0.25)]">
-          <div className="border-b border-dashed border-line px-4 pb-3 pt-4 text-center">
-            <div className="text-xs font-bold tracking-[0.2em]">SICHEEN'S CAFÉ</div>
-            <div className="mt-0.5 text-[11px] text-muted">order {view.callId ? `#${view.callId.slice(0, 6)}` : "—"}</div>
-          </div>
+    <section aria-labelledby="ticket-title" className="flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-col overflow-hidden rounded-t-xl border border-b-0 border-line bg-surface shadow-[0_6px_14px_-10px_rgb(29_23_20/0.35)]">
+        <header className="border-b border-dashed border-line px-5 pb-3.5 pt-4 text-center">
+          <h2 id="ticket-title" className="font-display text-base">Order ticket</h2>
+          <p className="mt-0.5 font-mono text-xs text-muted">
+            {view.callId ? `#${view.callId.slice(0, 6)} · ` : ""}
+            {cart ? PHASE[cart.phase] : "No order yet"}
+          </p>
+          {cart?.phase === "confirmed" && (
+            <span className="pointer-events-none absolute right-3 top-3 rotate-[-8deg] rounded border-2 border-pass px-1.5 py-0.5 font-mono text-[11px] font-bold tracking-widest text-pass">
+              CONFIRMED
+            </span>
+          )}
+        </header>
 
-          <ul className="divide-y divide-dashed divide-line px-4">
-            {(!cart || cart.lines.length === 0) && (
-              <li className="py-6 text-center text-xs leading-relaxed text-muted">
-                Nothing yet.
-                <br />
-                Try “a large oat latte and a croissant”.
-              </li>
-            )}
-            {cart?.lines.map((l) => (
+        <ul className="min-h-0 flex-1 divide-y divide-dashed divide-line overflow-y-auto px-5 font-mono text-[13px]" aria-label="Items">
+          {(!cart || cart.lines.length === 0) && (
+            <li className="py-8 text-center font-sans text-sm leading-relaxed text-muted">
+              Items appear here as the agent adds them.
+              <br />
+              Try “a large oat latte and a croissant”.
+            </li>
+          )}
+          {cart?.lines.map((l) => {
+            const changed = view.changedLines.includes(l.line_id);
+            return (
               <li
-                key={`${l.line_id}-${view.changedLines.includes(l.line_id) ? cart.version : 0}`}
-                className={`-mx-4 flex gap-3 px-4 py-2.5 ${view.changedLines.includes(l.line_id) ? "flash" : ""}`}
+                key={`${l.line_id}-${changed ? cart.version : 0}`}
+                className={`-mx-5 flex gap-3 px-5 py-3 ${changed ? "flash" : ""}`}
               >
-                <span className="w-6 shrink-0 text-right font-bold">{l.quantity}×</span>
+                <span className="w-7 shrink-0 text-right font-bold tabular-nums">{l.quantity}×</span>
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{l.name}</span>
-                  {details(l) && <span className="block text-[11px] text-muted">{details(l)}</span>}
+                  {details(l) && <span className="block text-xs text-muted">{details(l)}</span>}
                 </span>
                 <span className="tabular-nums">{money(l.line_total_cents)}</span>
               </li>
-            ))}
-          </ul>
+            );
+          })}
+        </ul>
 
-          <div className="flex items-baseline justify-between border-t-2 border-ink/80 px-4 py-3">
-            <span className="text-xs font-bold tracking-widest">TOTAL</span>
-            <span className="text-lg font-bold tabular-nums">{money(cart?.total_cents ?? 0)}</span>
-          </div>
-
-          {cart?.phase === "confirmed" && (
-            <div className="pointer-events-none absolute right-3 top-3 rotate-[-10deg] rounded border-2 border-pass bg-card/80 px-1.5 py-0.5 text-[11px] font-bold tracking-widest text-pass opacity-80">
-              CONFIRMED
-            </div>
-          )}
+        <div className="flex items-baseline justify-between border-t-2 border-ink px-5 py-3.5 font-mono">
+          <span className="text-sm font-bold">Total</span>
+          <span className="text-xl font-bold tabular-nums" aria-live="polite">{money(cart?.total_cents ?? 0)}</span>
         </div>
-        <div className="perforated rotate-180" />
+        <p className="px-5 pb-4 text-center text-xs text-muted">Only the agent's tools can change this ticket.</p>
       </div>
-    </Panel>
+      <div className="perforated" aria-hidden />
+    </section>
   );
 }

@@ -4,6 +4,7 @@ export type CallSummary = {
   id: string;
   started: string;
   label: string;
+  first_words: string;
   seconds: number;
   end_reason: string | null;
   overall: string | null;

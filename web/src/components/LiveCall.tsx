@@ -14,6 +14,7 @@ import { useEffect, useReducer, useState } from "react";
 import { type Connection, getToken } from "../api";
 import { type AgentEvent, applyEvent, clock, emptyView } from "../state";
 import { Button, Centered, Dashboard } from "./Dashboard";
+import { Icon } from "./Icon";
 
 const decoder = new TextDecoder();
 const NO_AGENT_AFTER_MS = 15_000;
@@ -28,19 +29,26 @@ function Timer({ startedAt, max, ended }: { startedAt: number | null; max: numbe
   const elapsed = startedAt ? Math.min(max * 1000, now - startedAt) : 0;
   const left = max * 1000 - elapsed;
   return (
-    <div className="flex items-center gap-2" title="The demo call ends automatically at the limit">
-      <div className="h-1.5 w-24 overflow-hidden rounded-full bg-line">
+    <div className="mr-2 flex items-center gap-2.5" title="Demo calls end automatically at the time limit">
+      <div
+        className="h-1.5 w-24 overflow-hidden rounded-full bg-shell-line"
+        role="progressbar"
+        aria-label="Call time used"
+        aria-valuemin={0}
+        aria-valuemax={max}
+        aria-valuenow={Math.round(elapsed / 1000)}
+      >
         <div
-          className={`h-full transition-[width] duration-300 ${left < 15_000 ? "bg-warn" : "bg-crema"}`}
+          className={`h-full transition-[width] duration-300 ${left < 15_000 ? "bg-[#f0c060]" : "bg-accent-bright"}`}
           style={{ width: `${(elapsed / (max * 1000)) * 100}%` }}
         />
       </div>
-      <span className="font-mono text-xs tabular-nums text-muted">{clock(elapsed)} / {clock(max * 1000)}</span>
+      <span className="font-mono text-xs tabular-nums text-on-shell-muted">{clock(elapsed)} / {clock(max * 1000)}</span>
     </div>
   );
 }
 
-function InCall({ conn, onEnded }: { conn: Connection; onEnded: (callId: string | null) => void }) {
+function InCall({ conn, notice, onEnded }: { conn: Connection; notice: string | null; onEnded: (callId: string | null) => void }) {
   const [view, dispatch] = useReducer(applyEvent, emptyView);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [noAgent, setNoAgent] = useState(false);
@@ -84,30 +92,43 @@ function InCall({ conn, onEnded }: { conn: Connection; onEnded: (callId: string 
     <Dashboard
       view={view}
       live
-      badge={!ended && <BarVisualizer state={agentState} trackRef={audioTrack} barCount={5} />}
+      meter={!ended && <BarVisualizer state={agentState} trackRef={audioTrack} barCount={5} aria-label="Agent voice level" />}
       controls={
         <>
           <Timer startedAt={startedAt} max={conn.max_seconds} ended={ended} />
           {!ended && (
             <>
-              <Button onClick={() => localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)}>
+              <Button
+                pressed={!isMicrophoneEnabled}
+                onClick={() => localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)}
+              >
+                <Icon name={isMicrophoneEnabled ? "mic" : "micOff"} />
                 {isMicrophoneEnabled ? "Mute" : "Unmute"}
               </Button>
-              <Button kind="danger" onClick={() => { setHungUp(true); room.disconnect(); }}>End call</Button>
+              <Button kind="danger" onClick={() => { setHungUp(true); room.disconnect(); }}>
+                <Icon name="hangUp" />
+                End call
+              </Button>
             </>
           )}
         </>
       }
-      footer={
+      below={
         <>
           <StartAudio
-            label="Tap to hear the agent"
-            className="mx-auto mt-3 rounded-full bg-crema px-4 py-1.5 text-sm font-medium text-white"
+            label="Your browser blocked the agent's voice. Tap to hear it."
+            className="mx-auto mt-3 inline-flex h-10 items-center rounded-full bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover"
           />
+          {notice && (
+            <p role="alert" className="mx-4 mt-3 rounded-lg border border-fail/30 bg-fail/5 px-4 py-3 text-sm text-fail sm:mx-5">
+              {notice}
+            </p>
+          )}
           {noAgent && (
-            <div className="mx-4 mt-3 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm sm:mx-6">
-              <b>No agent has joined yet.</b> Is the worker running? Start it in a terminal with{" "}
-              <code className="rounded bg-card px-1.5 py-0.5 font-mono text-xs">python -m cafe_agent.agent dev</code>
+            <div role="status" className="mx-4 mt-3 rounded-lg border border-warn/30 bg-[#fdf3e0] px-4 py-3 text-sm sm:mx-5">
+              <b>No agent has joined after 15 seconds.</b> Check that the agent is running: start it in a terminal with{" "}
+              <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-xs">python -m cafe_agent.agent dev</code>, then
+              call again.
             </div>
           )}
         </>
@@ -121,6 +142,9 @@ export function LiveCall() {
   const [error, setError] = useState<string | null>(null);
   const [connected, setConnected] = useState(true);
   const [endedCall, setEndedCall] = useState<{ id: string | null } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null); // a problem once the call is up
+  const [joined, setJoined] = useState(false);
+  const fail = (msg: string) => (joined ? setNotice(msg) : setError(msg));
 
   useEffect(() => {
     let cancelled = false;
@@ -135,13 +159,22 @@ export function LiveCall() {
   if (error) {
     return (
       <Centered>
-        <h1 className="font-serif text-2xl">Couldn't start the call</h1>
-        <p className="mt-2 text-sm text-muted">{error}</p>
-        <a href="#/" className="mt-6 inline-block text-sm font-medium text-crema-dark underline">Back</a>
+        <h1 className="font-display text-2xl">Couldn't start the call</h1>
+        <p className="mt-2 text-sm text-muted text-pretty">{error}</p>
+        <div className="mt-6 flex items-center justify-center gap-4">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex h-10 items-center rounded-full bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover"
+          >
+            Try again
+          </button>
+          <a href="#/" className="text-sm font-semibold text-accent underline">Back to the start</a>
+        </div>
       </Centered>
     );
   }
-  if (!conn) return <Centered><p className="text-sm text-muted">Getting a line to the café…</p></Centered>;
+  if (!conn) return <Centered><p className="text-sm text-muted" role="status">Getting a line to the café…</p></Centered>;
 
   return (
     <div className="flex h-full flex-col">
@@ -152,10 +185,11 @@ export function LiveCall() {
         audio={{ echoCancellation: true, noiseSuppression: true, autoGainControl: true }}
         video={false}
         className="flex min-h-0 flex-1 flex-col"
+        onConnected={() => setJoined(true)}
         onDisconnected={() => setConnected(false)}
-        onError={(e) => setError(e.message)}
+        onError={(e) => fail(e.message)}
         onMediaDeviceFailure={(f) =>
-          setError(
+          fail(
             f === MediaDeviceFailure.PermissionDenied
               ? "Microphone access was blocked. Allow it in the browser's address bar and try again."
               : "No microphone found.",
@@ -163,7 +197,7 @@ export function LiveCall() {
         }
       >
         <RoomAudioRenderer />
-        <InCall conn={conn} onEnded={(id) => setEndedCall({ id })} />
+        <InCall conn={conn} notice={notice} onEnded={(id) => setEndedCall({ id })} />
       </LiveKitRoom>
       {endedCall && <EndedBar callId={endedCall.id} />}
     </div>
@@ -172,10 +206,10 @@ export function LiveCall() {
 
 function EndedBar({ callId }: { callId: string | null }) {
   return (
-    <div className="flex flex-wrap items-center justify-center gap-3 border-t border-line bg-card px-4 py-3 text-sm">
-      <span className="text-muted">Call over.</span>
+    <div className="on-shell flex flex-wrap items-center justify-center gap-3 bg-shell px-4 py-3 text-sm text-on-shell">
+      <span className="text-on-shell-muted">The call is over.</span>
       {callId && (
-        <a className="font-medium text-crema-dark underline" href={`#/replay/${callId}`}>
+        <a className="inline-flex h-9 items-center rounded-full border border-shell-line px-4 font-semibold hover:bg-shell-line" href={`#/replay/${callId}`}>
           Replay it with audio
         </a>
       )}

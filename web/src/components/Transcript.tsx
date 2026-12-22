@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { type CallView, type Entry, clock } from "../state";
+import { Icon } from "./Icon";
 import { Panel } from "./Panel";
 
 function useStickToBottom(dep: unknown) {
@@ -16,61 +17,59 @@ function useStickToBottom(dep: unknown) {
   return { ref, onScroll };
 }
 
-function Time({ ms, start }: { ms: number; start: number | null }) {
-  return <span className="font-mono text-[10px] text-muted tabular-nums">{clock(ms - (start ?? 0))}</span>;
+function Who({ name, ms, start, align }: { name: string; ms: number; start: number | null; align: "left" | "right" }) {
+  const time = <time className="font-mono text-[11px] tabular-nums text-muted">{clock(ms - (start ?? 0))}</time>;
+  return (
+    <div className="flex items-baseline gap-2 text-xs">
+      {align === "right" && time}
+      <span className="font-semibold text-muted">{name}</span>
+      {align === "left" && time}
+    </div>
+  );
 }
 
 function Row({ e, start, customer }: { e: Entry; start: number | null; customer: string }) {
   switch (e.kind) {
     case "user":
       return (
-        <div className="rise flex flex-col items-end gap-1">
-          <div className="flex items-center gap-2">
-            <Time ms={e.t_ms} start={start} />
-            <span className="text-xs font-medium text-muted">{customer}</span>
-          </div>
-          <p
-            className={
-              e.ignored
-                ? "max-w-[85%] rounded-2xl rounded-tr-sm border border-dashed border-line px-3.5 py-2 text-sm text-muted line-through decoration-muted/50"
-                : "max-w-[85%] rounded-2xl rounded-tr-sm bg-espresso px-3.5 py-2 text-sm text-white"
-            }
-          >
-            {e.text}
-          </p>
-          {e.ignored && <span className="text-[11px] text-muted">cough or noise, ignored</span>}
-        </div>
+        <li className="rise flex flex-col items-end gap-1">
+          <Who name={customer} ms={e.t_ms} start={start} align="right" />
+          {e.ignored ? (
+            <p className="max-w-[85%] rounded-2xl rounded-tr-md border border-dashed border-line px-3.5 py-2 text-sm text-muted">
+              <s>{e.text}</s>
+              <span className="ml-2 text-xs not-italic">ignored as a cough or noise</span>
+            </p>
+          ) : (
+            <p className="max-w-[85%] rounded-2xl rounded-tr-md bg-user px-3.5 py-2 text-sm leading-relaxed text-white">{e.text}</p>
+          )}
+        </li>
       );
     case "agent":
       return (
-        <div className="rise flex flex-col items-start gap-1">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-crema-dark">Agent</span>
-            <Time ms={e.t_ms} start={start} />
-          </div>
-          <p className="max-w-[85%] rounded-2xl rounded-tl-sm border border-line bg-card px-3.5 py-2 text-sm">
+        <li className="rise flex flex-col items-start gap-1">
+          <Who name="Agent" ms={e.t_ms} start={start} align="left" />
+          <p className="max-w-[85%] rounded-2xl rounded-tl-md border border-line bg-ground px-3.5 py-2 text-sm leading-relaxed">
             {e.text}
-            {e.interrupted && (
-              <span className="ml-1.5 rounded bg-warn/10 px-1.5 py-0.5 text-[11px] font-medium text-warn">cut off</span>
-            )}
+            {e.interrupted && <span className="ml-1.5 text-xs font-semibold text-warn">(cut off)</span>}
           </p>
-        </div>
+        </li>
       );
     case "tool": {
-      const icon = e.state === "running" ? "…" : e.state === "ok" ? "✓" : "✕";
       const tone = e.state === "error" ? "text-fail" : e.state === "ok" ? "text-pass" : "text-muted";
       return (
-        <div className="rise flex items-center gap-2 pl-1 font-mono text-[11px] text-muted">
-          <span className={`w-3 text-center ${tone}`}>{icon}</span>
-          <span className="text-ink/70">{e.name}</span>
+        <li className="rise flex items-start gap-2 pl-1 text-xs text-muted">
+          <span className={`mt-px ${tone}`}>
+            {e.state === "running" ? <Icon name="pending" className="size-3.5" label="Running" />
+              : e.state === "ok" ? <Icon name="check" className="size-3.5" label="Done" />
+              : <Icon name="x" className="size-3.5" label="Failed" />}
+          </span>
+          <code className="font-mono text-[11px] text-ink/80">{e.name}</code>
           <span className={e.state === "error" ? "text-fail" : ""}>{e.summary}</span>
-        </div>
+        </li>
       );
     }
     case "note":
-      return (
-        <div className={`rise text-center text-xs italic ${e.tone === "warn" ? "text-warn" : "text-muted"}`}>{e.text}</div>
-      );
+      return <li className={`rise py-1 text-center text-xs ${e.tone === "warn" ? "text-warn" : "text-muted"}`}>{e.text}</li>;
   }
 }
 
@@ -78,25 +77,28 @@ export function Transcript({ view, customer = "You", idle }: { view: CallView; c
   const { ref, onScroll } = useStickToBottom(`${view.entries.length}-${view.partial}-${view.agentState}`);
   const empty = view.entries.length === 0 && !view.partial;
   return (
-    <Panel title="Transcript" hint="What each side said, and the tools the agent used">
-      <div ref={ref} onScroll={onScroll} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
-        {empty && (
+    <Panel title="Transcript" hint="What each side said, and each tool the agent used">
+      <div ref={ref} onScroll={onScroll} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4">
+        {empty ? (
           <p className="m-auto max-w-xs text-center text-sm text-muted">
-            {view.callId ? "The agent is about to greet you…" : idle ?? "Waiting for the agent to join…"}
+            {view.callId ? "The agent is about to greet you." : idle ?? "Waiting for the agent to join."}
           </p>
+        ) : (
+          <ol role="log" aria-live="polite" aria-label="Conversation" className="flex flex-col gap-3.5">
+            {view.entries.map((e) => (
+              <Row key={e.id} e={e} start={view.startMs} customer={customer} />
+            ))}
+          </ol>
         )}
-        {view.entries.map((e) => (
-          <Row key={e.id} e={e} start={view.startMs} customer={customer} />
-        ))}
         {view.partial && (
-          <div className="flex justify-end">
-            <p className="max-w-[85%] rounded-2xl rounded-tr-sm bg-espresso/60 px-3.5 py-2 text-sm text-white">
+          <div className="mt-3.5 flex justify-end">
+            <p className="max-w-[85%] rounded-2xl rounded-tr-md bg-user/70 px-3.5 py-2 text-sm text-white" aria-hidden>
               {view.partial}
             </p>
           </div>
         )}
         {!view.endReason && view.agentState === "thinking" && (
-          <div className="dots flex gap-1 pl-2 text-lg leading-none text-crema" aria-label="Agent is thinking">
+          <div className="dots mt-3 flex gap-1 pl-2 text-lg leading-none text-accent" role="status" aria-label="Agent is thinking">
             <span>•</span>
             <span>•</span>
             <span>•</span>

@@ -88,7 +88,7 @@ def _summary(log: Path) -> dict | None:
     m = LOG_NAME.match(log.name)
     if not m:
         return None
-    label, card, cart, reason, last_ms = "", None, None, None, 0
+    label, card, cart, reason, last_ms, first_words = "", None, None, None, 0, ""
     try:
         with open(log) as fh:
             for line in fh:
@@ -105,6 +105,8 @@ def _summary(log: Path) -> dict | None:
                     cart = d
                 elif e["type"] == "call.end":
                     reason = d.get("reason")
+                elif e["type"] == "stt.final" and not first_words:
+                    first_words = (d.get("text") or "").strip()
     except (OSError, ValueError, KeyError):
         return None
     t = m[1]
@@ -112,6 +114,7 @@ def _summary(log: Path) -> dict | None:
         "id": m[2],
         "started": f"{t[0:4]}-{t[4:6]}-{t[6:8]}T{t[9:11]}:{t[11:13]}:{t[13:15]}",
         "label": label,
+        "first_words": first_words[:80] + ("…" if len(first_words) > 80 else ""),
         "seconds": round(last_ms / 1000),
         "end_reason": reason,
         "overall": card and card.get("overall"),
