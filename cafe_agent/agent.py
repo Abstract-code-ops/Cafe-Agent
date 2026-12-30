@@ -33,6 +33,7 @@ from .recorder import CallRecorder
 from .stt import make_stt
 from .turns import is_noise_only
 from .tools import ToolRunner, tool_schemas
+from .voice_lock import VoiceLock, default_threshold, load_extractor, own_voice_only, voice_lock_on
 
 load_dotenv()
 logger = logging.getLogger("cafe_agent")
@@ -120,7 +121,10 @@ def trace_printer():
             items = ", ".join(l["description"] for l in d["lines"]) or "empty"
             print(f"{t}  CART   {items} | ${d['total_cents'] / 100:.2f} | {d['phase']}", flush=True)
         elif ev.type == "turn.ignored":
-            print(f"{t}  NOISE  ignored {d['text']!r}", flush=True)
+            print(f"{t}  {'OTHER' if d.get('reason') == 'other_voice' else 'NOISE'}  ignored {d['text']!r}", flush=True)
+        elif ev.type == "voice.check":
+            print(f"{t}  VOICE  {d['status']}" + ("" if d["score"] is None else f" {d['score']:.2f}")
+                  + f" ({d['seconds']:.1f} s of speech)", flush=True)
         elif ev.type == "call.end":
             print(f"{t}  END    {d['reason']}", flush=True)
         elif ev.type == "agent.speech.stop" and d.get("interrupted"):
@@ -135,9 +139,16 @@ def trace_printer():
 
 
 class CafeAgent(Agent):
-    def __init__(self, runner: ToolRunner, catalog: Catalog):
+    def __init__(self, runner: ToolRunner, catalog: Catalog, voice: VoiceLock | None = None):
         super().__init__(instructions=build_instructions(catalog), tools=make_tools(runner, catalog))
         self._runner = runner
+        self._voice = voice
+
+    async def stt_node(self, audio, model_settings):
+        lock = self._voice
+        events = Agent.default.stt_node(self, lock.hear(audio) if lock else audio, model_settings)
+        async for event in (own_voice_only(events, lock, self._runner.log) if lock else events):
+            yield event
 
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         text = new_message.text_content or ""
@@ -188,6 +199,7 @@ def run_settings() -> dict:
         "stt_model": default_model(), "stt_endpointing_ms": default_endpointing_ms(),
         "noise_filter": os.getenv("NOISE_FILTER", "bvc"), "llm": os.getenv("LLM_MODEL", "claude-haiku-5-5"),
         "interrupt_min_seconds": float(os.getenv("INTERRUPT_MIN_SECONDS", "0.5")), "code": commit,
+        "voice_lock": default_threshold() if voice_lock_on() else None,
     }
 
 
@@ -200,6 +212,7 @@ def noise_filter():
 
 def prewarm(proc: JobProcess) -> None:
     proc.userdata["vad"] = silero.VAD.load()
+    proc.userdata["voiceprints"] = load_extractor() if voice_lock_on() else None
 
 
 server = AgentServer(setup_fnc=prewarm)
@@ -310,8 +323,10 @@ async def entrypoint(ctx: JobContext) -> None:
     ctx.add_shutdown_callback(on_shutdown)
 
     record = {"1": True, "0": False}.get(RECORD_AUDIO)
+    voiceprints = ctx.proc.userdata["voiceprints"]
+    logger.info("voice lock: %s", f"on, threshold {default_threshold()}" if voiceprints else "off (set VOICE_LOCK=1)")
     await session.start(
-        agent=CafeAgent(runner, catalog),
+        agent=CafeAgent(runner, catalog, VoiceLock(voiceprints) if voiceprints else None),
         **({} if record is None else {"record": record}),
         room=ctx.room,
         room_options=room_io.RoomOptions(

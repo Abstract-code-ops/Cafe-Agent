@@ -24,6 +24,11 @@ CHANGE_WORDS = re.compile(
     r"\b(actually|instead|make (it|that|the|those|them)|change|switch|scratch|remove|take off|cancel|drop|no wait)\b",
     re.I,
 )
+
+# Asking about an item, or an espresso shot in another drink, isn't ordering it.
+NOT_AN_ORDER = re.compile(r"\b(do you|how much|what|is there|are there)\b", re.I)
+ESPRESSO_SHOT = re.compile(r"\b(shots? of espresso|espresso shots?)\b", re.I)
+
 AFFIRMATIVE = re.compile(
     r"\b(yes|yeah|yep|yup|correct|that's right|thats right|right|confirm|confirmed|sounds good|perfect|go ahead|sure|exactly|okay|ok|fine|that's fine|that's okay)\b",
     re.I,
@@ -139,6 +144,18 @@ def slot_accuracy(events: list[Event], cat: Catalog, expected: dict | None = Non
                       for e in events[i:end])
         if not mutated:
             unapplied.append(f'HEURISTIC: change not applied to cart: "{text}"')
+
+    # HEURISTIC (call end): a menu item the customer asked for that was never in the cart.
+    if _ended(events):
+        ids = {i.name.lower(): i.id for i in cat.items.values()}
+        names = re.compile(r"\b(" + "|".join(sorted(map(re.escape, ids), key=len, reverse=True)) + r")s?\b", re.I)
+        carted = {line["item_id"] for e in events if e.type == "cart.snapshot" for line in e.data["lines"]}
+        asked = {}
+        for i in finals:
+            text = events[i].data["text"]
+            if not CHANGE_WORDS.search(text) and not NOT_AN_ORDER.search(text):
+                asked |= {ids[n.lower()]: n for n in names.findall(ESPRESSO_SHOT.sub("", text))}
+        unapplied += [f"HEURISTIC: asked for but never in the cart: {n}" for id_, n in asked.items() if id_ not in carted]
 
     if expected is not None:
         if not _ended(events):

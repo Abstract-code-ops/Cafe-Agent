@@ -6,6 +6,7 @@ dependencies = [
   "pydantic>=2.7",
   "livekit-agents[deepgram,elevenlabs,anthropic,silero]~=1.9",
   "livekit-plugins-noise-cancellation~=0.3",
+  "sherpa-onnx>=2.0",
   "asyncpg>=0.30",
   "python-dotenv>=1.0",
   "fastapi>=0.115",

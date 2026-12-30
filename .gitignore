@@ -6,3 +6,6 @@ logs/
 tests/audio/raw/
 tests/audio/mixed/
 *.wav
+
+*.egg-info/
+stt.csv
