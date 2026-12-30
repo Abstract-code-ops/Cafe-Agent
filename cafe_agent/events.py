@@ -11,6 +11,8 @@ Event types (data fields):
   agent.speech.stop   {interrupted: bool}
   agent.text          {text, interrupted}
   false_interruption  {resumed}
+  turn.ignored        {text, reason?}   reason "other_voice" = a phrase dropped by the voice lock; none = cough or noise
+  voice.check         {text, status, score, seconds}   one per finished phrase while the voice lock is on
   tool.call           {call_id, name, args}
   tool.result         {call_id, name, result}
   tool.error          {call_id, name, kind, error, message}

@@ -88,6 +88,7 @@ class CallRecorder:
         session.on("agent_false_interruption", self.on_false_interruption)
         session.on("metrics_collected", self.on_metrics)
         session.on("close", self.on_close)
+        session.on("error", self.on_error)
 
     def on_user_state(self, ev: Any) -> None:
         if ev.new_state == "speaking":
@@ -131,6 +132,13 @@ class CallRecorder:
         elif kind == "eou_metrics":
             self.events.emit("latency", kind="end_of_turn", ms=ms(m.end_of_utterance_delay))
             self.events.emit("latency", kind="stt_final", ms=ms(m.transcription_delay))
+
+    def on_error(self, ev: Any) -> None:
+        err = ev.error
+        if getattr(err, "recoverable", False):
+            return  # LiveKit is about to retry
+        self.events.emit("service.error", service=getattr(err, "type", "unknown"),
+                         message=str(getattr(err, "error", err))[:200])
 
     def on_close(self, ev: Any) -> None:
         reason = getattr(ev, "reason", None)

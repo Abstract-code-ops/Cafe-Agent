@@ -17,12 +17,14 @@ const cart = (version: number, lines: any[], phase = "ordering") => ({
 });
 
 const call: AgentEvent[] = [
-  ev(300, "call.start", { call_id: "abc123", label: "S01 noise=loud" }),
+  ev(300, "call.start", { call_id: "abc123", label: "S01 noise=loud", settings: { voice_lock: 0.35 } }),
   ev(450, "agent.state", { state: "speaking" }),
   ev(4600, "agent.text", { text: "Hi, welcome to Sicheen's Café! How can I help you?", interrupted: false }),
   ev(6000, "user.vad.start", { agent_speaking: false }),
   ev(6500, "stt.partial", { text: "a medium" }),
+  ev(7990, "voice.check", { text: "A medium oat latte", status: "enrolling", score: null, seconds: 3.1 }),
   ev(8000, "stt.final", { text: "A medium oat latte" }),
+  ev(8990, "voice.check", { text: "and two croissants.", status: "match", score: 0.63, seconds: 1.2 }),
   ev(9000, "stt.final", { text: "and two croissants." }),
   ev(9100, "tool.call", { call_id: "c1", name: "add_item", args: { item_id: "latte" } }),
   ev(9150, "tool.result", { call_id: "c1", name: "add_item", result: { ok: true, line_id: "L1", cart: cart(1, [latte]) } }),
@@ -35,6 +37,8 @@ const call: AgentEvent[] = [
   ev(9500, "latency", { kind: "tts_ttfb", ms: null }),
   ev(11000, "stt.final", { text: "Ahem." }),
   ev(11010, "turn.ignored", { text: "Ahem." }),
+  ev(11500, "voice.check", { text: "A large mocha with caramel.", status: "other", score: 0.12, seconds: 2.6 }),
+  ev(11510, "turn.ignored", { text: "A large mocha with caramel.", reason: "other_voice" }),
   ev(12000, "tool.call", { call_id: "c3", name: "remove_item", args: { line_id: "L2" } }),
   ev(12050, "tool.result", { call_id: "c3", name: "remove_item", result: { ok: true, removed: "L2", cart: cart(3, [latte]) } }),
   ev(12060, "cart.snapshot", cart(3, [latte])),
@@ -63,6 +67,16 @@ describe("buildView", () => {
     expect(users[1]).toMatchObject({ ignored: true });
   });
 
+  it("shows each phrase's voice score, and another voice's phrase as ignored", () => {
+    expect(v.voiceThreshold).toBe(0.35);
+    const users = v.entries.filter((e) => e.kind === "user");
+    expect(users[0].voice?.map((c) => [c.status, c.score])).toEqual([["enrolling", null], ["match", 0.63]]);
+    expect(users[1].voice).toEqual([]); // "Ahem." had no voice check
+    expect(v.entries.filter((e) => e.kind === "other_voice")).toMatchObject([{ text: "A large mocha with caramel.", score: 0.12 }]);
+    expect(v.voiceChecks).toEqual([]);
+    expect(buildView([ev(1, "call.start", { call_id: "x" })]).voiceThreshold).toBeNull();
+  });
+
   it("turns tool calls into readable steps", () => {
     const tools = v.entries.filter((e) => e.kind === "tool");
     expect(tools.map((t) => [t.state, t.summary])).toEqual([
@@ -75,7 +89,7 @@ describe("buildView", () => {
 
   it("tracks the cart and which lines just changed", () => {
     expect(v.cart?.total_cents).toBe(535);
-    expect(buildView(call.slice(0, 13)).changedLines).toEqual(["L2"]);
+    expect(buildView(call.slice(0, 15)).changedLines).toEqual(["L2"]);
     expect(v.changedLines).toEqual([]);
   });
 

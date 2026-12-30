@@ -31,8 +31,12 @@ export type Metric = {
 };
 export type Scorecard = { overall: Status; score: number | null; final: boolean; metrics: Metric[] };
 
+// The voice lock's verdict on one phrase: score is null when the phrase wasn't compared.
+export type VoiceCheck = { text: string; status: "enrolling" | "match" | "other" | "too_short" | "untimed"; score: number | null };
+
 export type Entry =
-  | { kind: "user"; id: string; t_ms: number; text: string; ignored?: boolean }
+  | { kind: "user"; id: string; t_ms: number; text: string; ignored?: boolean; voice?: VoiceCheck[] }
+  | { kind: "other_voice"; id: string; t_ms: number; text: string; score: number | null }
   | { kind: "agent"; id: string; t_ms: number; text: string; interrupted: boolean }
   | { kind: "tool"; id: string; t_ms: number; name: string; state: "running" | "ok" | "error"; summary: string }
   | { kind: "note"; id: string; t_ms: number; text: string; tone: "info" | "warn" };
@@ -46,6 +50,8 @@ export type CallView = {
   lastMs: number;
   entries: Entry[];
   partial: string | null;
+  voiceThreshold: number | null; // score a phrase needs; null when the voice lock is off
+  voiceChecks: VoiceCheck[]; // verdicts whose phrase hasn't reached the transcript yet
   userSpeaking: boolean;
   agentState: AgentState;
   cart: Cart | null;
@@ -62,6 +68,8 @@ export const emptyView: CallView = {
   lastMs: 0,
   entries: [],
   partial: null,
+  voiceThreshold: null,
+  voiceChecks: [],
   userSpeaking: false,
   agentState: "connecting",
   cart: null,
@@ -78,12 +86,19 @@ export function clock(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+const SERVICE_ERRORS: Record<string, string> = {
+  tts_error: "The agent's voice service failed, so it can't speak",
+  stt_error: "The speech-to-text service failed, so the agent can't hear you",
+  llm_error: "The AI model failed, so the agent can't answer",
+};
+
 export const END_REASONS: Record<string, string> = {
   order_complete: "Order placed, the agent hung up",
   time_limit: "Time limit reached",
   user_hangup: "You hung up",
   participant_disconnected: "You hung up",
   shutdown: "Call closed",
+  error: "Call ended: a service the agent needs stopped working",
 };
 
 function toolSummary(name: string, data: Record<string, any>, before: Cart | null): string {
@@ -107,6 +122,12 @@ function toolSummary(name: string, data: Record<string, any>, before: Cart | nul
   }
 }
 
+/** The held voice verdict for this phrase, and the list without it. */
+function takeVoiceCheck(held: VoiceCheck[], text: string): [VoiceCheck | undefined, VoiceCheck[]] {
+  const i = held.findIndex((c) => c.text === text);
+  return i < 0 ? [undefined, held] : [held[i], held.filter((_, j) => j !== i)];
+}
+
 function changedLineIds(before: Cart | null, after: Cart): string[] {
   const old = new Map((before?.lines ?? []).map((l) => [l.line_id, l.description]));
   return after.lines.filter((l) => old.get(l.line_id) !== l.description).map((l) => l.line_id);
@@ -118,7 +139,10 @@ export function applyEvent(v: CallView, e: AgentEvent): CallView {
   const next: CallView = { ...v, lastMs: Math.max(v.lastMs, e.t_ms) };
   switch (e.type) {
     case "call.start":
-      return { ...next, callId: d.call_id ?? null, label: d.label ?? "", startMs: e.t_ms, agentState: "initializing" };
+      return {
+        ...next, callId: d.call_id ?? null, label: d.label ?? "", startMs: e.t_ms, agentState: "initializing",
+        voiceThreshold: d.settings?.voice_lock ?? null,
+      };
 
     case "user.vad.start":
       return { ...next, userSpeaking: true };
@@ -131,17 +155,28 @@ export function applyEvent(v: CallView, e: AgentEvent): CallView {
     case "stt.final": {
       const text = (d.text ?? "").trim();
       if (!text) return { ...next, partial: null };
+      const [check, voiceChecks] = takeVoiceCheck(v.voiceChecks, text);
+      const voice = check ? [check] : [];
       const last = v.entries[v.entries.length - 1];
       // Speech-to-text often splits one turn into several finals: keep them in one bubble.
       if (last?.kind === "user" && !last.ignored) {
-        const merged = { ...last, text: `${last.text} ${text}` };
-        return { ...next, partial: null, entries: [...v.entries.slice(0, -1), merged] };
+        const merged = { ...last, text: `${last.text} ${text}`, voice: [...(last.voice ?? []), ...voice] };
+        return { ...next, partial: null, voiceChecks, entries: [...v.entries.slice(0, -1), merged] };
       }
-      return { ...next, partial: null, entries: [...v.entries, { kind: "user", id, t_ms: e.t_ms, text }] };
+      return { ...next, partial: null, voiceChecks, entries: [...v.entries, { kind: "user", id, t_ms: e.t_ms, text, voice }] };
     }
+
+    case "voice.check":
+      // Arrives just before the phrase itself (stt.final) or its turn.ignored: hold it until then.
+      return { ...next, voiceChecks: [...v.voiceChecks, { text: (d.text ?? "").trim(), status: d.status, score: d.score ?? null }].slice(-8) };
 
     case "turn.ignored": {
       const text = (d.text ?? "").trim();
+      if (d.reason === "other_voice") {
+        const [check, voiceChecks] = takeVoiceCheck(v.voiceChecks, text);
+        const entry: Entry = { kind: "other_voice", id, t_ms: e.t_ms, text, score: check?.score ?? null };
+        return { ...next, voiceChecks, entries: [...v.entries, entry] };
+      }
       const i = v.entries.findLastIndex((x) => x.kind === "user");
       const last = v.entries[i];
       if (last?.kind === "user" && last.text === text) {
@@ -197,6 +232,11 @@ export function applyEvent(v: CallView, e: AgentEvent): CallView {
       if (typeof d.ms !== "number") return next;
       const list = [...(v.latency[d.kind] ?? []), d.ms];
       return { ...next, latency: { ...v.latency, [d.kind]: list } };
+    }
+
+    case "service.error": {
+      const text = SERVICE_ERRORS[d.service] ?? "One of the agent's services failed";
+      return { ...next, entries: [...v.entries, { kind: "note", id, t_ms: e.t_ms, tone: "warn", text }] };
     }
 
     case "call.end":

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { type CallView, type Entry, clock } from "../state";
+import { type CallView, type Entry, type VoiceCheck, clock } from "../state";
 import { Icon } from "./Icon";
 import { Panel } from "./Panel";
 
@@ -28,8 +28,42 @@ function Who({ name, ms, start, align }: { name: string; ms: number; start: numb
   );
 }
 
-function Row({ e, start, customer }: { e: Entry; start: number | null; customer: string }) {
+const score = (n: number, needs: number | null) => `voice score ${n.toFixed(2)}${needs === null ? "" : ` of ${needs.toFixed(2)} needed`}`;
+
+const UNSCORED: Record<VoiceCheck["status"], string> = {
+  enrolling: "learning this voice",
+  too_short: "too short to voice-check",
+  untimed: "voice not checked",
+  match: "",
+  other: "",
+};
+
+/** One mark per phrase in the bubble: its voice score, or why it has none. */
+function VoiceMarks({ checks, needs }: { checks: VoiceCheck[]; needs: number | null }) {
+  const marks = checks.map((c) => (c.score === null ? UNSCORED[c.status] : score(c.score, needs)));
+  return (
+    <p className="flex max-w-[85%] flex-wrap justify-end gap-x-2 text-[11px] text-muted">
+      {marks.filter((m, i) => m !== marks[i - 1]).map((m, i) => (
+        <span key={i} className={m.startsWith("voice score") ? "font-semibold text-pass" : ""}>{m}</span>
+      ))}
+    </p>
+  );
+}
+
+function Row({ e, start, customer, needs }: { e: Entry; start: number | null; customer: string; needs: number | null }) {
   switch (e.kind) {
+    case "other_voice":
+      return (
+        <li className="rise flex flex-col items-end gap-1">
+          <Who name="Another voice" ms={e.t_ms} start={start} align="right" />
+          <p className="max-w-[85%] rounded-2xl rounded-tr-md border border-dashed border-line px-3.5 py-2 text-sm text-muted">
+            <s>{e.text}</s>
+          </p>
+          <p className="max-w-[85%] text-right text-[11px] font-semibold text-fail">
+            ignored, not the customer{e.score === null ? "" : ` · ${score(e.score, needs)}`}
+          </p>
+        </li>
+      );
     case "user":
       return (
         <li className="rise flex flex-col items-end gap-1">
@@ -42,6 +76,7 @@ function Row({ e, start, customer }: { e: Entry; start: number | null; customer:
           ) : (
             <p className="max-w-[85%] rounded-2xl rounded-tr-md bg-user px-3.5 py-2 text-sm leading-relaxed text-white">{e.text}</p>
           )}
+          {!!e.voice?.length && <VoiceMarks checks={e.voice} needs={needs} />}
         </li>
       );
     case "agent":
@@ -86,7 +121,7 @@ export function Transcript({ view, customer = "You", idle }: { view: CallView; c
         ) : (
           <ol role="log" aria-live="polite" aria-label="Conversation" className="flex flex-col gap-3.5">
             {view.entries.map((e) => (
-              <Row key={e.id} e={e} start={view.startMs} customer={customer} />
+              <Row key={e.id} e={e} start={view.startMs} customer={customer} needs={view.voiceThreshold} />
             ))}
           </ol>
         )}

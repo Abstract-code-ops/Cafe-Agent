@@ -14,6 +14,7 @@ Voice ordering agent with a live, deterministic scorecard. See `PLAN.md`.
 | `cafe_agent/replay.py` | Re-score a saved call |
 | `cafe_agent/recorder.py` | LiveKit session events -> log, scorecard, data channel |
 | `cafe_agent/agent.py` | LiveKit worker (Deepgram -> Claude -> ElevenLabs) |
+| `cafe_agent/voice_lock.py` | Voice lock: drops turns spoken by anyone but the customer (`VOICE_LOCK=1`) |
 | `cafe_agent/db.py` | Neon persistence |
 | `cafe_agent/web.py` | FastAPI: LiveKit tokens, saved calls for replay, serves the UI |
 | `web/` | React dashboard: transcript, order ticket, live scorecard (live calls and replays) |
