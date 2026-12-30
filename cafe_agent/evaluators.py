@@ -145,17 +145,17 @@ def slot_accuracy(events: list[Event], cat: Catalog, expected: dict | None = Non
         if not mutated:
             unapplied.append(f'HEURISTIC: change not applied to cart: "{text}"')
 
-        # HEURISTIC (call end): a menu item the customer asked for that was never in the cart.
-        if _ended(events):
-            ids = {i.name.lower(): i.id for i in cat.items.values()}
-            names = re.compile(r"\b(" + "|".join(sorted(map(re.escape, ids), key=len, reverse=True)) + r")s?\b", re.I)
-            carted = {line["item_id"] for e in events if e.type == "cart.snapshot" for line in e.data["lines"]}
-            asked = {}
-            for i in finals:
-                text = events[i].data["text"]
-                if not CHANGE_WORDS.search(text) and not NOT_AN_ORDER.search(text):
-                    asked |= {ids[n.lower()]: n for n in names.findall(ESPRESSO_SHOT.sub("", text))}
-            unapplied += [f"HEURISTIC: asked for but never in the cart: {n}" for id_, n in asked.items() if id_ not in carted]
+    # HEURISTIC (call end): a menu item the customer asked for that was never in the cart.
+    if _ended(events):
+        ids = {i.name.lower(): i.id for i in cat.items.values()}
+        names = re.compile(r"\b(" + "|".join(sorted(map(re.escape, ids), key=len, reverse=True)) + r")s?\b", re.I)
+        carted = {line["item_id"] for e in events if e.type == "cart.snapshot" for line in e.data["lines"]}
+        asked = {}
+        for i in finals:
+            text = events[i].data["text"]
+            if not CHANGE_WORDS.search(text) and not NOT_AN_ORDER.search(text):
+                asked |= {ids[n.lower()]: n for n in names.findall(ESPRESSO_SHOT.sub("", text))}
+        unapplied += [f"HEURISTIC: asked for but never in the cart: {n}" for id_, n in asked.items() if id_ not in carted]
 
     if expected is not None:
         if not _ended(events):
